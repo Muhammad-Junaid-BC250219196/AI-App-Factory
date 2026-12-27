@@ -961,7 +961,7 @@ function Studio({ rows, composer, build, pid, viewer, type, lang }) {
                 <iframe
                   key={draft}
                   title="App preview"
-                  sandbox="allow-scripts"
+                  sandbox="allow-scripts allow-forms"
                   referrerPolicy="no-referrer"
                   style={{ width }}
                   srcDoc={
