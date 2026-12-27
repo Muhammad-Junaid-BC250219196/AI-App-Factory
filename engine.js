@@ -298,7 +298,7 @@ export async function generate(j) {
           Authorization: "Bearer " + env.AI_KEY,
           "Content-Type": "application/json",
         },
-        signal: AbortSignal.timeout(90000),
+        signal: AbortSignal.timeout(env.VERCEL ? 45000 : 90000),
         body: JSON.stringify({
           model,
           max_completion_tokens: 8000,
