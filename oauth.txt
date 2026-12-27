@@ -1,0 +1,28 @@
+const origin=env.PUBLIC_URL,callback=origin+'/auth/google/callback'
+const options={httpOnly:true,secure:true,sameSite:'lax',path:'/'}
+function cookie(req,key){return req.headers.cookie?.split('; ').find(x=>x.startsWith(key+'='))?.slice(key.length+1)}
+db.exec('create table if not exists logins(id text primary key,subject text,expires integer)')
+app.get('/auth/google',(req,res)=>{
+if(!env.GOOGLE_CLIENT_ID||!env.GOOGLE_CLIENT_SECRET||!origin?.startsWith('https://'))return res.status(503).send('Configure Google OAuth and an HTTPS public URL first.')
+let state=randomUUID()
+res.cookie('__Host-state',state,{...options,maxAge:600000})
+res.redirect('https://accounts.google.com/o/oauth2/v2/auth?'+new URLSearchParams({client_id:env.GOOGLE_CLIENT_ID,redirect_uri:callback,response_type:'code',scope:'openid email',state}))})
+app.get('/auth/google/callback',async(req,res)=>{
+if(!req.query.state||req.query.state!==cookie(req,'__Host-state')||typeof req.query.code!=='string')return res.sendStatus(403)
+res.clearCookie('__Host-state',options)
+let r=await fetch('https://oauth2.googleapis.com/token',{method:'POST',body:new URLSearchParams({code:req.query.code,client_id:env.GOOGLE_CLIENT_ID,client_secret:env.GOOGLE_CLIENT_SECRET,redirect_uri:callback,grant_type:'authorization_code'})})
+if(!r.ok)return res.sendStatus(401)
+let token=await r.json(),info=await fetch('https://openidconnect.googleapis.com/v1/userinfo',{headers:{Authorization:'Bearer '+token.access_token}})
+if(!info.ok)return res.sendStatus(401)
+let person=await info.json()
+if(!person.sub||!person.email_verified)return res.sendStatus(403)
+let session=randomUUID()
+db.prepare('insert into logins values(?,?,?)').run(session,person.sub,Date.now()+3600000)
+res.cookie('__Host-session',session,{...options,maxAge:3600000}).redirect('/account')})
+app.get('/account',(req,res)=>{
+let row=db.prepare('select subject from logins where id=? and expires>?').get(cookie(req,'__Host-session')||'',Date.now())
+if(!row)return res.sendStatus(401)
+res.send('<h1>Signed in with Google</h1><a href="/">Return to app</a><form method="post" action="/logout"><button>Sign out</button></form>')})
+app.post('/logout',(req,res)=>{
+db.prepare('delete from logins where id=?').run(cookie(req,'__Host-session')||'')
+res.clearCookie('__Host-session',options).redirect('/')})

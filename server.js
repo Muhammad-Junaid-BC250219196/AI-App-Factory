@@ -1,0 +1,432 @@
+import express from "express";
+import helmet from "helmet";
+import { rateLimit } from "express-rate-limit";
+import {
+  randomUUID as id,
+  randomBytes,
+  createHash,
+  scrypt,
+  timingSafeEqual,
+} from "node:crypto";
+import { promisify } from "node:util";
+import { q, tx } from "./db.js";
+import { generate, check, approvedScripts } from "./engine.js";
+import { bundle } from "./export.js";
+import Stripe from "stripe";
+const app = express(),
+  env = process.env,
+  hash = (v) => createHash("sha256").update(v).digest("hex"),
+  derive = (v, s) => promisify(scrypt)(v, s, 64);
+const stripe = env.STRIPE_SECRET_KEY && new Stripe(env.STRIPE_SECRET_KEY);
+function requireThat(ok, message = "Access denied", status = 403) {
+  if (!ok) throw Object.assign(Error(message), { status });
+}
+app.use(
+  helmet({
+    contentSecurityPolicy: {
+      directives: {
+        "script-src": [
+          "'self'",
+          ...approvedScripts.map(
+            (s) =>
+              "'sha256-" +
+              createHash("sha256").update(s).digest("base64") +
+              "'",
+          ),
+        ],
+        "frame-src": ["'self'", "blob:"],
+        "upgrade-insecure-requests": null,
+      },
+    },
+  }),
+  express.static("dist"),
+);
+app.post(
+  "/webhook",
+  express.raw({ type: "application/json" }),
+  async (req, res) => {
+    let e = stripe.webhooks.constructEvent(
+      req.body,
+      req.headers["stripe-signature"],
+      env.STRIPE_WEBHOOK_SECRET,
+    );
+    if (e.type.startsWith("customer.subscription.")) {
+      let s = e.data.object;
+      if (s.metadata.factoryOrg) {
+        let [plan] = await q(
+          "select name from plans where price=$1",
+          s.items.data[0].price.id,
+        );
+        if (plan && ["active", "trialing"].includes(s.status))
+          await q(
+            "update orgs set subscription=$1,plan=$2 where id=$3",
+            s.id,
+            plan.name,
+            s.metadata.factoryOrg,
+          );
+        else
+          await q(
+            "update orgs set plan='Free',subscription=null where subscription=$1",
+            s.id,
+          );
+      }
+    }
+    res.sendStatus(200);
+  },
+);
+app.use(
+  "/api",
+  rateLimit({ windowMs: 60000, limit: 240 }),
+  express.json({ limit: "500kb" }),
+  async (req, res, next) => {
+    res.set("Cache-Control", "no-store");
+    if (req.method !== "GET")
+      requireThat(
+        req.is("application/json") &&
+          (!req.headers.origin ||
+            new URL(req.headers.origin).host === req.headers.host ||
+            req.headers.origin === env.PUBLIC_URL),
+      );
+    req.key = hash(
+      req.headers.cookie?.match(/(?:^|; )factory=([a-f0-9]+)/)?.[1] || "",
+    );
+    let [u] = await q(
+      "select uid,s.org,email,role,plan,builds from sessions s join members using(uid,org) join users on users.id=s.uid join orgs on orgs.id=org join plans on name=plan where hash=$1 and expires>now() and not disabled",
+      req.key,
+    );
+    if (u) {
+      u.root = !!env.ROOT_ID && u.uid === env.ROOT_ID && !!u.email;
+      req.u = u;
+    } else
+      requireThat(
+        ["/guest", "/login", "/state"].includes(req.path),
+        "Please sign in",
+        401,
+      );
+    next();
+  },
+);
+async function session(req, res, uid, org) {
+  let token = randomBytes(32).toString("hex");
+  await tx(async (run) => {
+    await run("delete from sessions where hash=$1", req.key);
+    await run(
+      "insert into sessions values($1,$2,$3,now()+interval '7 days')",
+      hash(token),
+      uid,
+      org,
+    );
+  });
+  res
+    .cookie("factory", token, {
+      httpOnly: true,
+      sameSite: "lax",
+      secure: env.SECURE_COOKIE === "1",
+      maxAge: 604800000,
+    })
+    .json({ ok: true });
+}
+app.use(
+  ["/api/login", "/api/register"],
+  rateLimit({ windowMs: 60000, limit: 10 }),
+);
+app.post(
+  "/api/guest",
+  rateLimit({ limit: 12, windowMs: 60000 }),
+  async (req, res) => {
+    requireThat(!req.u && !env.DISABLE_GUEST);
+    let uid = id(),
+      org = id();
+    await tx(async (run) => {
+      await run("insert into users(id) values($1)", uid);
+      await run("insert into orgs(id) values($1)", org);
+      await run("insert into members values($1,$2,'Owner')", org, uid);
+    });
+    await session(req, res, uid, org);
+  },
+);
+app.post("/api/:action{/:pid}", async (req, res) => {
+  let { action: a, pid } = req.params,
+    u = req.u,
+    b = req.body || {},
+    email = String(b.email || "")
+      .toLowerCase()
+      .trim(),
+    password = String(b.password || "");
+  if (["login", "register"].includes(a)) {
+    requireThat(
+      /^\S+@\S+\.\S+$/.test(email) && password.length >= 10,
+      "Enter an email and at least 10 password characters",
+      400,
+    );
+    if (a === "register") {
+      requireThat(!u.email);
+      let salt = id();
+      await q(
+        "update users set email=$1,password=$2 where id=$3 and email is null",
+        email,
+        salt + ":" + (await derive(password, salt)).toString("hex"),
+        u.uid,
+      );
+      return session(req, res, u.uid, u.org);
+    }
+    let [row] = await q(
+      "select uid,password,org from users join members on users.id=uid where email=$1 and role='Owner' and not disabled",
+      email,
+    );
+    let [salt, key] = row?.password.split(":") || [id(), ""];
+    let candidate = await derive(password, salt);
+    requireThat(
+      row && timingSafeEqual(candidate, Buffer.from(key, "hex")),
+      "Invalid credentials",
+    );
+    return session(req, res, row.uid, row.org);
+  }
+  let { org, uid, role, root } = u;
+  const owner = role === "Owner",
+    manager = owner || role === "Administrator";
+  await q(
+    "insert into audit(uid,org,event) values($1,$2,$3)",
+    uid,
+    org,
+    a.slice(0, 40),
+  );
+  if (a === "logout") await q("delete from sessions where hash=$1", req.key);
+  else if (a === "switch") {
+    requireThat(
+      (await q("select 1 from members where uid=$1 and org=$2", uid, b.org))
+        .length,
+    );
+    return session(req, res, uid, b.org);
+  } else if (a === "member") {
+    requireThat(
+      manager &&
+        u.email &&
+        [
+          "Developer",
+          "Designer",
+          "Viewer",
+          ...(owner ? ["Administrator"] : []),
+        ].includes(b.role),
+    );
+    let [m] = await q("select id from users where email=$1", email);
+    requireThat(m, "Account must register first", 400);
+    await q(
+      "insert into members values($1,$2,$3) on conflict(org,uid) do update set role=excluded.role where members.role not in ('Owner','Administrator')",
+      org,
+      m.id,
+      b.role,
+    );
+  } else if (a === "remove") {
+    requireThat(manager);
+    await q(
+      "delete from members where org=$1 and uid=$2 and role<>'Owner' and (role<>'Administrator' or $3)",
+      org,
+      b.uid,
+      owner,
+    );
+  } else if (a === "ticket") {
+    requireThat(b.body?.trim());
+    await q(
+      "insert into tickets(org,body) values($1,$2)",
+      org,
+      b.body.slice(0, 3000),
+    );
+  } else if (a === "reply") {
+    requireThat(root);
+    await q("update tickets set response=$1 where id=$2", b.response, b.id);
+  } else if (a === "plan") {
+    requireThat(root && b.name && Number.isInteger(+b.builds) && +b.builds > 0);
+    await q(
+      "insert into plans values($1,$2,$3) on conflict(name) do update set builds=$2,price=$3",
+      b.name,
+      +b.builds,
+      b.price || null,
+    );
+  } else if (a === "suspend") {
+    requireThat(root && uid !== b.id);
+    await q("update users set disabled=not disabled where id=$1", b.id);
+  } else if (a === "subscribe") {
+    requireThat(
+      owner && stripe && env.PUBLIC_URL && env.STRIPE_WEBHOOK_SECRET && u.email,
+      "Billing requires owner sign-in and Stripe configuration",
+    );
+    let [p] = await q("select price from plans where name=$1", b.name);
+    requireThat(p?.price);
+    let checkout = await stripe.checkout.sessions.create({
+      mode: "subscription",
+      customer_email: u.email,
+      line_items: [{ price: p.price, quantity: 1 }],
+      subscription_data: { metadata: { factoryOrg: org } },
+      success_url: env.PUBLIC_URL,
+      cancel_url: env.PUBLIC_URL,
+    });
+    return res.json({ url: checkout.url });
+  } else {
+    requireThat(role !== "Viewer");
+    let project = pid || id();
+    if (pid)
+      requireThat(
+        (await q("select 1 from projects where id=$1 and org=$2", pid, org))
+          .length,
+      );
+    if (a === "cancel")
+      await q(
+        "update jobs set status='Cancelled',finished=now() where project=$1 and status in ('Queued','Building')",
+        project,
+      );
+    else if (a === "build") {
+      requireThat(
+        typeof b.prompt === "string" &&
+          b.prompt.trim() &&
+          b.prompt.length <= 8000 &&
+          (!b.source ||
+            (typeof b.source === "string" && b.source.length <= 150000)),
+        "Invalid request or size limit",
+        400,
+      );
+      await tx(async (run) => {
+        await run("select id from orgs where id=$1 for update", org);
+        let [{ n }] = await run(
+          "select count(*)::int n from jobs j join projects p on p.id=j.project where org=$1 and j.created>=date_trunc('month',now())",
+          org,
+        );
+        requireThat(n < u.builds, "Monthly build limit reached", 429);
+        if (!pid)
+          await run(
+            "insert into projects(id,org,title,target) values($1,$2,$3,$4)",
+            project,
+            org,
+            b.prompt.slice(0, 55),
+            /android|ios|mobile/i.test(b.prompt) ? "Mobile" : b.target || "Web",
+          );
+        await run(
+          "insert into jobs(id,project,uid,prompt,input,use_ai) values($1,$2,$3,$4,$5,$6)",
+          id(),
+          project,
+          uid,
+          b.prompt,
+          b.source || null,
+          !!(b.ai && u.email && env.AI_KEY),
+        );
+        await run("update projects set updated=now() where id=$1", project);
+      });
+      return res.json({ project });
+    } else requireThat(false);
+  }
+  res.json({ ok: true });
+});
+app.get("/api/state", async (req, res) => {
+  let u = req.u,
+    brand = env.BRAND || "AI App Factory";
+  if (!u) return res.json({ brand });
+  let o = u.org;
+  res.json({
+    u,
+    brand,
+    ai: !!env.AI_KEY && !!u.email,
+    projects: await q(
+      "select * from projects where org=$1 order by updated desc",
+      o,
+    ),
+    members: await q(
+      "select uid,email,role from members join users on users.id=uid where org=$1",
+      o,
+    ),
+    orgs: await q("select org,role from members where uid=$1", u.uid),
+    plans: await q(
+      "select name,builds,price is not null purchasable from plans",
+    ),
+    tickets: u.root
+      ? await q("select * from tickets")
+      : await q("select * from tickets where org=$1", o),
+    stats: await q(
+      "select j.id,project,status,j.created,model,tokens from jobs j join projects p on p.id=project left join usage on job=j.id where org=$1 and j.created>=date_trunc('month',now()) order by j.created desc",
+      o,
+    ),
+    admin: u.root
+      ? {
+          users: await q("select id,email,disabled,created from users"),
+          activity: await q("select * from audit order by id desc limit 100"),
+          usage: await q("select * from usage order by id desc limit 100"),
+          plans: await q("select plan,count(*)::int from orgs group by plan"),
+        }
+      : null,
+  });
+});
+app.get("/api/project/:id", async (req, res) => {
+  let rows = await q(
+    "select j.id,j.project,prompt,status,error,j.created,source,summary,report,target,model,tokens from projects p join jobs j on j.project=p.id left join versions v on v.id=j.id left join usage on job=j.id where p.id=$1 and org=$2 order by j.created",
+    req.params.id,
+    req.u.org,
+  );
+  requireThat(rows.length);
+  if (req.query.download) {
+    let v = rows.find((r) => r.id === req.query.download && r.source);
+    requireThat(v);
+    return res.attachment("app.zip").send(bundle(v));
+  }
+  res.json(rows);
+});
+app.use((e, req, res, next) => {
+  console.error(e.code || e.status || e.name);
+  res
+    .status(e.status || 400)
+    .json({
+      error: e.status
+        ? e.message
+        : e.code === "23505"
+          ? "Duplicate account or build already running"
+          : "Request failed",
+    });
+});
+async function worker() {
+  try {
+    await q(
+      "update jobs set status='Failed',error='Worker timeout',finished=now() where status='Building' and started<now()-interval '3 minutes'",
+    );
+    let [job] = await q(
+      "update jobs set status='Building',started=now() where id=(select id from jobs where status='Queued' order by created limit 1 for update skip locked) returning *",
+    );
+    if (job)
+      try {
+        let [ctx] = await q(
+          "select target,email,(select source from versions v join jobs j using(id) where project=p.id order by j.created desc limit 1) source from projects p join members m on m.org=p.org join users u on u.id=m.uid where p.id=$1 and m.uid=$2 and not disabled and role<>'Viewer'",
+          job.project,
+          job.uid,
+        );
+        if (!ctx) throw Error("Permission revoked");
+        let [source, summary] = await generate({ ...job, ...ctx }),
+          report = check(source);
+        await tx(async (run) => {
+          if (
+            (
+              await run(
+                "update jobs set status='Checked',finished=now(),input=null where id=$1 and status='Building' returning id",
+                job.id,
+              )
+            ).length
+          )
+            await run(
+              "insert into versions values($1,$2,$3,$4)",
+              job.id,
+              source,
+              summary,
+              report,
+            );
+        });
+      } catch (e) {
+        await q(
+          "update jobs set status='Failed',error=$2,finished=now() where id=$1 and status='Building'",
+          job.id,
+          e.message.slice(0, 250),
+        );
+      }
+  } catch (e) {
+    console.error(e.code || e.name);
+  } finally {
+    setTimeout(worker, 600);
+  }
+}
+worker();
+app.listen(env.PORT || 3000, "0.0.0.0", () => console.log("Factory ready"));

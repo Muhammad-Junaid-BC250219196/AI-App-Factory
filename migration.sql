@@ -1,0 +1,17 @@
+create table if not exists users(id uuid primary key,email text unique,password text,disabled boolean default false,created timestamptz default now());
+create table if not exists plans(name text primary key,builds int check(builds>0),price text);
+insert into plans values('Free',30,null) on conflict do nothing;
+create table if not exists orgs(id uuid primary key,plan text references plans default 'Free',subscription text unique);
+create table if not exists members(org uuid references orgs,uid uuid references users,role text check(role in ('Owner','Administrator','Developer','Designer','Viewer')),primary key(org,uid));
+create table if not exists sessions(hash text primary key,uid uuid references users,org uuid references orgs,expires timestamptz);
+create table if not exists projects(id uuid primary key,org uuid references orgs,title text,target text,updated timestamptz default now());
+create index if not exists org_projects on projects(org,updated);
+create table if not exists jobs(id uuid primary key,project uuid references projects,uid uuid references users,prompt text,input text,status text default 'Queued',error text,created timestamptz default now(),started timestamptz,finished timestamptz);
+create unique index if not exists busy on jobs(project) where status in ('Queued','Building');
+create table if not exists versions(id uuid primary key references jobs,source text,summary text,report text);
+create table if not exists usage(id bigserial primary key,job uuid references jobs,model text,tokens jsonb,created timestamptz default now());
+create table if not exists tickets(id serial primary key,org uuid references orgs,body text,response text);
+create table if not exists audit(id bigserial primary key,uid uuid references users,org uuid references orgs,event text,created timestamptz default now());
+alter table jobs add column if not exists use_ai boolean not null default false;
+create index if not exists jobs_history on jobs(project,created);
+create index if not exists jobs_ready on jobs(created) where status='Queued';

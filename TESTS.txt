@@ -1,0 +1,28 @@
+
+> factory@1.0.0 test
+> node --test test.js
+
+Factory ready
+403
+403
+▶ Factory integration
+  ✔ Registration and authentication (561.546303ms)
+403
+403
+403
+403
+401
+  ✔ Tenant isolation, viewer enforcement and revocation (633.759243ms)
+  ✔ Revision, undo, failed syntax and recovery (2349.327084ms)
+  ✔ Google login export and missing key behavior (1015.513329ms)
+  ✔ Mobile export and independent booking database (704.763652ms)
+  ✔ Chromium dashboard, cart, virtual spin, racing and mobile width (7358.971726ms)
+✔ Factory integration (18691.1427ms)
+ℹ tests 7
+ℹ suites 0
+ℹ pass 7
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 19246.074105

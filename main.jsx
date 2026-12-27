@@ -1,0 +1,940 @@
+import React, { useState as state, useEffect, useRef } from "react";
+import { createRoot } from "react-dom/client";
+import {
+  PanelLeft,
+  Plus,
+  Folder,
+  House,
+  LayoutGrid,
+  Users,
+  Settings,
+  CircleHelp,
+  ChartNoAxesColumn,
+  Moon,
+  Sun,
+  ChevronDown,
+  ChevronRight,
+  Globe,
+  Smartphone,
+  Gamepad2,
+  Mic,
+  ArrowUp,
+  ArrowUpRight,
+  Paperclip,
+  Box,
+  Download,
+  Monitor,
+  Tablet,
+  History,
+  Volume2,
+  Search,
+  Square,
+  X,
+  Layers,
+  Check,
+  Code,
+  Shield,
+  Command,
+  AudioLines,
+  ChevronsUpDown,
+  SlidersHorizontal,
+  Zap,
+} from "lucide-react";
+import "@fontsource-variable/inter";
+import "./style.css";
+import { Wave, Art } from "./Art";
+const api = async (path, body) => {
+  let r = await fetch(
+    "/api/" + path,
+    body
+      ? {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(body),
+        }
+      : {},
+  );
+  let data = await r
+    .json()
+    .catch(() => ({ error: "Request unavailable. Try later." }));
+  if (!r.ok) throw Error(data.error);
+  return data;
+};
+const starters = [
+  [
+    "Ecommerce store",
+    "Web",
+    "Create an ecommerce store with a cart and checkout",
+    Globe,
+  ],
+  [
+    "Appointment booking",
+    "Mobile",
+    "Build an appointment booking app for Android and iOS",
+    Smartphone,
+  ],
+  [
+    "Arcade racer",
+    "Game",
+    "Build an offline racing game with cars, levels and sound",
+    Gamepad2,
+  ],
+  ["Task manager", "Web", "Create a task list", Globe],
+  ["Virtual slots", "Game", "Create a virtual coin slot game", Gamepad2],
+];
+const busy = (r) => ["Building", "Queued"].includes(r?.status);
+function Logo() {
+  return (
+    <svg width="33" height="34" viewBox="0 0 36 36">
+      <path fill="#9f84ff" d="M18 1 35 10 18 19 1 10Z" />
+      <path fill="#7146ef" d="M1 14 18 23 35 14V21L18 30 1 21Z" />
+      <path fill="#4f27bf" d="M1 24 18 33 35 24 18 36Z" />
+    </svg>
+  );
+}
+function App() {
+  let [d, set] = state({}),
+    [page, go] = state("Home"),
+    [pid, select] = state(""),
+    [rows, list] = state([]),
+    [prompt, type] = state(""),
+    [target, platform] = state("Web"),
+    [error, warn] = state(""),
+    [fold, toggle] = state(innerWidth < 850),
+    [dark, theme] = state(localStorage.dark === "true"),
+    [search, filter] = state(""),
+    [login, sign] = state(false),
+    [file, attach] = state(""),
+    [rec, listen] = state(null),
+    [lang, speak] = state("en-US"),
+    [pending, wait] = state(false),
+    [ai, mode] = state(false);
+  let field = useRef(),
+    u = d.u,
+    project = d.projects?.find((p) => p.id === pid);
+  const attempt =
+    (fn) =>
+    async (...args) => {
+      warn("");
+      try {
+        await fn(...args);
+      } catch (e) {
+        warn(e.message);
+      }
+    };
+  async function refresh() {
+    let data = await api("state");
+    if (!data.u) {
+      await api("guest", {});
+      data = await api("state");
+    }
+    document.title = data.brand;
+    set(data);
+  }
+  useEffect(() => {
+    attempt(refresh)();
+  }, []);
+  useEffect(() => {
+    if (!pid) return;
+    let cancelled = false,
+      t;
+    async function poll() {
+      let r = await api("project/" + pid);
+      if (cancelled) return;
+      list(r);
+      if (busy(r.at(-1))) t = setTimeout(attempt(poll), 1000);
+      else await refresh();
+    }
+    attempt(poll)();
+    return () => {
+      cancelled = true;
+      clearTimeout(t);
+    };
+  }, [pid, pending]);
+  function nav(p, id = "") {
+    go(p);
+    select(id);
+    list([]);
+    type("");
+    attach("");
+    filter("");
+    warn("");
+    if (innerWidth < 850) toggle(true);
+  }
+  async function action(a, b) {
+    let r = await api(a, b);
+    if (r.url) location.assign(r.url);
+    await refresh();
+    if (["switch", "logout", "login", "register"].includes(a)) nav("Home");
+  }
+  const build = attempt(async (text = prompt, source = file) => {
+    if (pending || busy(rows.at(-1))) return;
+    wait(true);
+    try {
+      let r = await api("build" + (pid ? "/" + pid : ""), {
+        prompt: text,
+        target,
+        source,
+        ai,
+      });
+      nav("Studio", r.project);
+      await refresh();
+    } finally {
+      wait(false);
+    }
+  });
+  function voice() {
+    if (rec) {
+      rec.stop();
+      return;
+    }
+    let R = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!R)
+      return warn(
+        "Speech recognition unavailable. Use a supported browser with microphone access.",
+      );
+    let r = new R();
+    r.lang = lang;
+    r.interimResults = true;
+    r.onresult = (e) => type(prompt + " " + e.results[0][0].transcript);
+    r.onerror = (e) => warn("Microphone: " + e.error);
+    r.onend = () => listen(null);
+    r.start();
+    listen(r);
+  }
+  let note = error && (
+    <button className="error" onClick={() => warn("")}>
+      {error}
+      <X />
+    </button>
+  );
+  if (!u) return <div className="center">{note || "Opening workspace…"}</div>;
+  let home = page === "Home",
+    studio = page === "Studio",
+    viewer = u.role === "Viewer";
+  const form = (a, children, label) => (
+    <form
+      onSubmit={attempt(async (e) => {
+        e.preventDefault();
+        let f = e.currentTarget;
+        await action(a, Object.fromEntries(new FormData(f)));
+        f.reset();
+      })}
+    >
+      {children}
+      <button className="purple">{label}</button>
+    </form>
+  );
+  const composer = (
+    <div className="composer">
+      {d.ai && ai && (
+        <small>
+          AI sends your prompt and current source to the provider. Usage charges
+          may apply.
+        </small>
+      )}
+      <textarea
+        ref={field}
+        disabled={viewer}
+        value={prompt}
+        dir="auto"
+        onChange={(e) => type(e.target.value)}
+        onKeyDown={(e) => {
+          if (
+            e.key === "Enter" &&
+            !e.shiftKey &&
+            !e.nativeEvent.isComposing &&
+            prompt.trim()
+          ) {
+            e.preventDefault();
+            build();
+          }
+        }}
+        placeholder={
+          viewer
+            ? "View only"
+            : studio
+              ? "Describe a change…"
+              : "Describe the app you want to build…"
+        }
+      />
+      {file && (
+        <button onClick={() => attach("")}>
+          HTML attached <X />
+        </button>
+      )}
+      <div className="row">
+        <label className="icon" title="Import HTML as source">
+          <Paperclip />
+          <input
+            hidden
+            type="file"
+            accept=".html"
+            onChange={attempt(async (e) => {
+              let f = e.target.files[0];
+              if (f) {
+                if (f.size > 150000) throw Error("Maximum 150 KB");
+                attach(await f.text());
+                type("Import " + f.name);
+              }
+            })}
+          />
+        </label>
+        {!studio && (
+          <label className="select">
+            {target === "Web" ? (
+              <Globe />
+            ) : target === "Mobile" ? (
+              <Smartphone />
+            ) : (
+              <Gamepad2 />
+            )}
+            {target}
+            <ChevronDown size={14} />
+            <select
+              aria-label="Platform"
+              value={target}
+              onChange={(e) => platform(e.target.value)}
+            >
+              {["Web", "Mobile", "Game"].map((x) => (
+                <option key={x}>{x}</option>
+              ))}
+            </select>
+          </label>
+        )}
+        <span className="grow" />
+        <button
+          className="model"
+          title="Switch generation engine"
+          onClick={() => (d.ai ? mode(!ai) : nav("Settings"))}
+        >
+          <Box />
+          {ai && d.ai ? "AI" : "Local"}
+          <ChevronDown size={14} />
+        </button>
+        <button className="icon" title="Dictate prompt" onClick={voice}>
+          {rec ? <AudioLines color="red" /> : <Mic />}
+        </button>
+        {busy(rows.at(-1)) ? (
+          <button
+            className="purple"
+            onClick={attempt(() => action("cancel/" + pid, {}))}
+          >
+            <Square />
+          </button>
+        ) : (
+          <button
+            className="purple send"
+            title="Build project"
+            disabled={viewer || pending}
+            onClick={() => (prompt.trim() ? build() : field.current.focus())}
+          >
+            <ArrowUp size={22} />
+          </button>
+        )}
+      </div>
+    </div>
+  );
+  const gallery = (
+    <div className="cards">
+      {starters.slice(0, home ? 3 : 5).map(([name, t, p, I], i) => (
+        <button
+          className="card"
+          key={name}
+          onClick={() => {
+            nav("Home");
+            type(p);
+            platform(t);
+            setTimeout(() => field.current?.focus(), 50);
+          }}
+        >
+          {i < 3 ? (
+            <Art i={i} />
+          ) : (
+            <div className="center">
+              <I size={38} />
+            </div>
+          )}
+          <div className="row">
+            <b>{name}</b>
+            <span className="grow" />
+            <ArrowUpRight />
+          </div>
+          <small>
+            <I size={14} />
+            {t === "Mobile" ? "Mobile app" : t === "Web" ? "Web app" : "Game"}
+          </small>
+        </button>
+      ))}
+    </div>
+  );
+  const projects = d.projects
+    .filter((p) => p.title.toLowerCase().includes(search.toLowerCase()))
+    .map((p) => (
+      <button className="item" key={p.id} onClick={() => nav("Studio", p.id)}>
+        <Folder />
+        <span className="grow">{p.title}</span>
+        {p.target}
+        <ChevronRight />
+      </button>
+    ));
+  let username = u.email?.split("@")[0] || "Guest";
+  return (
+    <div className={"app " + (fold ? "fold " : "") + (dark ? "dark" : "")}>
+      {note}
+      <aside>
+        <div className="brand">
+          <Logo />
+          {d.brand}
+          <span className="grow" />
+          <button title="Collapse sidebar" onClick={() => toggle(true)}>
+            <PanelLeft />
+          </button>
+        </div>
+        <button
+          className="purple new"
+          onClick={() => {
+            nav("Home");
+            setTimeout(() => field.current?.focus(), 50);
+          }}
+        >
+          <Plus />
+          New project
+        </button>
+        {[
+          [House, "Home"],
+          [Folder, "Projects"],
+          [LayoutGrid, "Templates"],
+          [Users, "Team"],
+          [ChartNoAxesColumn, "Usage"],
+          ...(u.root ? [[Shield, "Admin"]] : []),
+        ].map(([I, n]) => (
+          <button
+            key={n}
+            className={page === n ? "active" : ""}
+            onClick={() => nav(n)}
+          >
+            <I />
+            {n}
+          </button>
+        ))}
+        <hr />
+        <small className="recent">Recent projects</small>
+        {d.projects.slice(0, 5).map((p) => (
+          <button key={p.id} onClick={() => nav("Studio", p.id)}>
+            <Box />
+            <span className="cut">{p.title}</span>
+          </button>
+        ))}
+        {!d.projects.length && (
+          <small className="recent">No projects yet</small>
+        )}
+        <span className="grow" />
+        <button onClick={() => nav("Support")}>
+          <CircleHelp />
+          Help & support
+        </button>
+        <button onClick={() => nav("Settings")}>
+          <Settings />
+          Settings
+        </button>
+        <hr />
+        <button onClick={() => nav("Account")}>
+          <span className="avatar">{username[0].toUpperCase()}</span>
+          <span className="grow cut">
+            {username}
+            <small>{u.plan} plan</small>
+          </span>
+          <ChevronsUpDown />
+        </button>
+      </aside>
+      <main>
+        <header>
+          {fold && (
+            <button title="Show sidebar" onClick={() => toggle(false)}>
+              <PanelLeft />
+            </button>
+          )}
+          <button onClick={() => nav("Team")}>
+            <Layers />
+            My workspace
+          </button>
+          <ChevronRight size={14} />
+          <span className="cut">{project?.title || page}</span>
+          <span className="grow" />
+          <button className="meter" onClick={() => nav("Usage")}>
+            <Zap size={15} />
+            {u.builds - d.stats.length} builds left
+          </button>
+          <button
+            title="Toggle theme"
+            onClick={() => {
+              localStorage.dark = !dark;
+              theme(!dark);
+            }}
+          >
+            {dark ? <Sun /> : <Moon />}
+          </button>
+        </header>
+        {home ? (
+          <>
+            <div className="hero">
+              <Wave />
+              <div className="content">
+                <h1>What will you build today?</h1>
+                <p>Describe your idea and turn it into a working app.</p>
+                {composer}
+                <div className="chips">
+                  {[
+                    ["Website", "Web", "Create an ecommerce website "],
+                    ["Mobile app", "Mobile", "Build a mobile booking app "],
+                    ["Game", "Game", "Create a racing game "],
+                  ].map(([n, t, p], i) => {
+                    let I = [Globe, Smartphone, Gamepad2][i];
+                    return (
+                      <button
+                        key={n}
+                        onClick={() => {
+                          type(p);
+                          platform(t);
+                          field.current.focus();
+                        }}
+                      >
+                        <I />
+                        {n}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+            <section className="content">
+              <div className="row">
+                <h2>Start with a template</h2>
+                <span className="grow" />
+                <button onClick={() => nav("Templates")}>
+                  View all <ChevronRight size={15} />
+                </button>
+              </div>
+              {gallery}
+              {projects.length > 0 && (
+                <>
+                  <h2>Recent projects</h2>
+                  {projects.slice(0, 3)}
+                </>
+              )}
+            </section>
+          </>
+        ) : studio ? (
+          <Studio {...{ rows, composer, build, pid, viewer, type, lang }} />
+        ) : (
+          <section className="content panel">
+            <h1>{page}</h1>
+            {page === "Templates" && gallery}
+            {page === "Projects" && (
+              <>
+                <input
+                  placeholder="Search projects"
+                  value={search}
+                  onChange={(e) => filter(e.target.value)}
+                />
+                {projects.length ? projects : <p>No matching projects</p>}
+              </>
+            )}
+            {page === "Account" && (
+              <>
+                <p>
+                  {u.email ||
+                    "Register to keep access after this guest session expires in seven days."}
+                </p>
+                <small>Account ID {u.uid}</small>
+                {u.email ? (
+                  <button onClick={attempt(() => action("logout", {}))}>
+                    Sign out
+                  </button>
+                ) : (
+                  <>
+                    {form(
+                      login ? "login" : "register",
+                      <>
+                        <input
+                          required
+                          name="email"
+                          type="email"
+                          placeholder="Email"
+                        />
+                        <input
+                          required
+                          name="password"
+                          type="password"
+                          minLength="10"
+                          placeholder="Password (10+ characters)"
+                        />
+                      </>,
+                      login ? "Sign in" : "Register",
+                    )}
+                    <button onClick={() => sign(!login)}>
+                      {login ? "Create account" : "Sign in to another account"}
+                    </button>
+                  </>
+                )}
+              </>
+            )}
+            {page === "Team" && (
+              <>
+                <h3>Workspace</h3>
+                {d.orgs.map((m) => (
+                  <button
+                    key={m.org}
+                    onClick={attempt(() => action("switch", m))}
+                  >
+                    {m.org === u.org && <Check />}
+                    {m.org.slice(0, 8)} · {m.role}
+                  </button>
+                ))}
+                <h3>Members</h3>
+                {d.members.map((m) => (
+                  <div className="item" key={m.uid}>
+                    {m.email || "Guest"} · {m.role}
+                    {["Owner", "Administrator"].includes(u.role) &&
+                      m.role !== "Owner" && (
+                        <button onClick={attempt(() => action("remove", m))}>
+                          Remove
+                        </button>
+                      )}
+                  </div>
+                ))}
+                {["Owner", "Administrator"].includes(u.role) &&
+                  u.email &&
+                  form(
+                    "member",
+                    <>
+                      <input
+                        required
+                        type="email"
+                        name="email"
+                        placeholder="Registered email"
+                      />
+                      <select name="role">
+                        <option>Viewer</option>
+                        <option>Developer</option>
+                        <option>Designer</option>
+                        {u.role === "Owner" && <option>Administrator</option>}
+                      </select>
+                    </>,
+                    "Grant access",
+                  )}
+              </>
+            )}
+            {page === "Settings" && (
+              <>
+                <h3>Generation</h3>
+                <p>
+                  {d.ai
+                    ? "Select Local in the composer to switch to AI. Prompts and current HTML are sent to the configured provider."
+                    : "Local engines support stores, bookings, task lists, racing and virtual slots. Custom AI generation requires sign-in and server configuration."}
+                </p>
+                <h3>Voice recognition</h3>
+                <select value={lang} onChange={(e) => speak(e.target.value)}>
+                  <option value="en-US">English</option>
+                  <option value="ur-PK">Urdu</option>
+                </select>
+                <p>
+                  Your browser may send audio to its speech service. Review text
+                  before building.
+                </p>
+                <button onClick={() => nav("Account")}>
+                  Account settings <ChevronRight />
+                </button>
+              </>
+            )}
+            {page === "Usage" && (
+              <>
+                <h3>
+                  {u.plan} · {d.stats.length} of {u.builds} monthly builds
+                </h3>
+                <progress value={d.stats.length} max={u.builds} />
+                {d.plans.map(
+                  (p) =>
+                    p.purchasable &&
+                    p.name !== u.plan && (
+                      <button
+                        key={p.name}
+                        onClick={attempt(() => action("subscribe", p))}
+                      >
+                        Subscribe to {p.name} · {p.builds} builds
+                      </button>
+                    ),
+                )}
+                {d.stats.map((j) => (
+                  <button key={j.id} onClick={() => nav("Studio", j.project)}>
+                    {new Date(j.created).toLocaleString()} · {j.status} ·{" "}
+                    {j.model || "Local"} · {j.tokens?.total_tokens || 0} tokens{" "}
+                    {j.model &&
+                      (j.tokens?.estimated_usd != null
+                        ? " · ~$" + j.tokens.estimated_usd.toFixed(5)
+                        : " · cost unavailable")}
+                  </button>
+                ))}
+              </>
+            )}
+            {page === "Support" && (
+              <>
+                <p>
+                  Choose a template, review its prompt and press the arrow to
+                  build. Open a project to edit, restore or export its source.
+                </p>
+                {form(
+                  "ticket",
+                  <textarea
+                    name="body"
+                    required
+                    placeholder="Describe your issue"
+                  />,
+                  "Open ticket",
+                )}
+                {d.tickets.map((t) => (
+                  <article key={t.id}>
+                    {t.body}
+                    <p>{t.response || "Open"}</p>
+                  </article>
+                ))}
+              </>
+            )}
+            {page === "Admin" && d.admin && (
+              <>
+                <h3>Plans</h3>
+                {form(
+                  "plan",
+                  <>
+                    <input name="name" placeholder="Plan" />
+                    <input
+                      name="builds"
+                      type="number"
+                      placeholder="Build limit"
+                    />
+                    <input name="price" placeholder="Stripe price ID" />
+                  </>,
+                  "Save",
+                )}
+                <h3>Accounts</h3>
+                {d.admin.users.map((m) => (
+                  <button
+                    key={m.id}
+                    onClick={attempt(() => action("suspend", m))}
+                  >
+                    {m.email || m.id} · {m.disabled ? "Restore" : "Suspend"}
+                  </button>
+                ))}
+                {d.tickets.map((t) => (
+                  <article key={t.id}>
+                    {t.body}
+                    {form(
+                      "reply",
+                      <>
+                        <input hidden name="id" value={t.id} readOnly />
+                        <input name="response" defaultValue={t.response} />
+                      </>,
+                      "Reply",
+                    )}
+                  </article>
+                ))}
+                <pre>{JSON.stringify(d.admin, null, 2)}</pre>
+              </>
+            )}
+          </section>
+        )}
+      </main>
+    </div>
+  );
+}
+function Studio({ rows, composer, build, pid, viewer, type, lang }) {
+  let [tab, show] = state("Preview"),
+    [width, size] = state("100%"),
+    [draft, edit] = state(""),
+    [selected, choose] = state(""),
+    [query, search] = state("");
+  let last = rows.findLast((j) => j.source),
+    v = rows.find((j) => j.id === selected) || last;
+  useEffect(() => {
+    choose("");
+  }, [last?.id]);
+  useEffect(() => {
+    edit(v?.source || "");
+  }, [v?.id]);
+  const css = (key, value) =>
+    edit((s) =>
+      s.replace(
+        /<\/head>/i,
+        "<style>body{" +
+          key +
+          ":" +
+          value +
+          "!important}" +
+          (key === "--accent"
+            ? "button{background:" + value + "!important}"
+            : "") +
+          "</style></head>",
+      ),
+    );
+  return (
+    <div className="studio">
+      <div className="chat">
+        <input
+          type="search"
+          placeholder="Search conversation"
+          onChange={(e) => search(e.target.value)}
+        />
+        <div className="scroll">
+          {rows
+            .filter((j) => j.prompt.toLowerCase().includes(query.toLowerCase()))
+            .map((j) => (
+              <article key={j.id}>
+                <b>{j.prompt}</b>
+                <p>{j.error || j.summary || j.status + "…"}</p>
+                <div className="row">
+                  <button onClick={() => type(j.prompt)}>Reuse</button>
+                  {j.summary && (
+                    <button
+                      title="Read aloud"
+                      onClick={() => {
+                        if (speechSynthesis.speaking)
+                          return speechSynthesis.cancel();
+                        let msg = new SpeechSynthesisUtterance(j.summary);
+                        msg.lang = lang;
+                        speechSynthesis.speak(msg);
+                      }}
+                    >
+                      <Volume2 />
+                    </button>
+                  )}
+                  {j.report && (
+                    <details>
+                      <summary>Checks</summary>
+                      {j.report}
+                    </details>
+                  )}
+                </div>
+              </article>
+            ))}
+        </div>
+        {composer}
+      </div>
+      <div className="editor">
+        <div className="row">
+          {["Preview", "Code", "History"].map((t) => (
+            <button
+              key={t}
+              className={t === tab ? "active" : ""}
+              onClick={() => show(t)}
+            >
+              {t}
+            </button>
+          ))}
+          <span className="grow" />
+          {v && (
+            <a href={"/api/project/" + pid + "?download=" + v.id}>
+              <Download />
+              Export
+            </a>
+          )}
+        </div>
+        {tab === "History" ? (
+          rows
+            .filter((j) => j.source)
+            .reverse()
+            .map((j) => (
+              <article key={j.id}>
+                {j.prompt} · {new Date(j.created).toLocaleString()}
+                <button
+                  onClick={() => {
+                    choose(j.id);
+                    show("Code");
+                  }}
+                >
+                  View source
+                </button>
+                {!viewer && (
+                  <button onClick={() => build("Restore " + j.id, j.source)}>
+                    Restore
+                  </button>
+                )}
+              </article>
+            ))
+        ) : !v ? (
+          <div className="center">
+            {rows.at(-1)?.error
+              ? "No successful build yet"
+              : "Preparing project…"}
+          </div>
+        ) : (
+          <>
+            {tab === "Code" ? (
+              <textarea
+                className="code"
+                spellCheck={false}
+                value={draft}
+                onChange={(e) => edit(e.target.value)}
+              />
+            ) : (
+              <>
+                <div className="row">
+                  {[Monitor, Tablet, Smartphone].map((I, i) => (
+                    <button
+                      key={i}
+                      title={["Desktop", "Tablet", "Phone"][i]}
+                      onClick={() => size(["100%", "768px", "375px"][i])}
+                    >
+                      <I />
+                    </button>
+                  ))}
+                  <span className="grow" />
+                  <label>
+                    Accent{" "}
+                    <input
+                      type="color"
+                      onChange={(e) => css("--accent", e.target.value)}
+                    />
+                  </label>
+                  <select
+                    aria-label="Font"
+                    onChange={(e) => css("font-family", e.target.value)}
+                  >
+                    <option>system-ui</option>
+                    <option>Georgia</option>
+                    <option>monospace</option>
+                  </select>
+                </div>
+                <small>
+                  Only built-in scripts run here. Export to test custom scripts
+                  and services.
+                </small>
+                <iframe
+                  key={draft}
+                  title="App preview"
+                  sandbox="allow-scripts"
+                  referrerPolicy="no-referrer"
+                  style={{ width }}
+                  srcDoc={
+                    `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; form-action 'none'; base-uri 'none'">` +
+                    draft
+                  }
+                />
+              </>
+            )}
+            {!viewer && (
+              <button
+                className="purple"
+                disabled={busy(rows.at(-1))}
+                onClick={() => build("Manual checkpoint", draft)}
+              >
+                Save version
+              </button>
+            )}
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+createRoot(document.querySelector("#root")).render(<App />);
