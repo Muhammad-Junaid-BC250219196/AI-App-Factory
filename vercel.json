@@ -4,7 +4,7 @@
   "outputDirectory": "dist",
   "functions": {
     "api/index.js": {
-      "includeFiles": "{migration.sql,service.txt,admin.txt,oauth.txt}",
+      "includeFiles": "{migration.sql,service.txt,admin.txt,oauth.txt,core/**,dist/three.js}",
       "maxDuration": 60
     }
   },

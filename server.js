@@ -225,6 +225,29 @@ app.post("/api/:action{/:pid}", async (req, res) => {
       b.uid,
       owner,
     );
+  } else if (a === "models") {
+    requireThat(root);
+    const model = (x) => {
+      requireThat(
+        !x || (typeof x === "string" && /^[a-zA-Z0-9._:/-]{1,100}$/.test(x)),
+        "Invalid model",
+        400,
+      );
+      return x || null;
+    };
+    const budget = Number(b.budget);
+    requireThat(
+      Number.isSafeInteger(budget) && budget > 0 && budget <= 100000000,
+      "Invalid token budget",
+      400,
+    );
+    await q(
+      "update ai_settings set enabled=$1,standard=$2,advanced=$3,budget=$4 where id=1",
+      b.enabled === "on",
+      model(b.standard),
+      model(b.advanced),
+      budget,
+    );
   } else if (a === "ticket") {
     requireThat(b.body?.trim());
     await q(
@@ -285,8 +308,25 @@ app.post("/api/:action{/:pid}", async (req, res) => {
         "Invalid request or size limit",
         400,
       );
-      await tx(async (run) => {
+      const duplicate = await tx(async (run) => {
         await run("select id from orgs where id=$1 for update", org);
+        if (b.requestKey) {
+          const [existing] = await run(
+            "select project from jobs join projects on projects.id=jobs.project where uid=$1 and request_key=$2 and org=$3",
+            uid,
+            b.requestKey,
+            org,
+          );
+          if (existing) return existing.project;
+        }
+        if (b.ai)
+          requireThat(
+            u.email &&
+              env.AI_KEY &&
+              (await run("select enabled from ai_settings where id=1"))[0]
+                .enabled,
+            "Model access unavailable",
+          );
         let [{ n }] = await run(
           "select count(*)::int n from jobs j join projects p on p.id=j.project where org=$1 and j.created>=date_trunc('month',now())",
           org,
@@ -301,16 +341,18 @@ app.post("/api/:action{/:pid}", async (req, res) => {
             /android|ios|mobile/i.test(b.prompt) ? "Mobile" : b.target || "Web",
           );
         await run(
-          "insert into jobs(id,project,uid,prompt,input,use_ai) values($1,$2,$3,$4,$5,$6)",
+          "insert into jobs(id,project,uid,prompt,input,use_ai,request_key) values($1,$2,$3,$4,$5,$6,$7)",
           id(),
           project,
           uid,
           b.prompt,
           b.source || null,
           !!(b.ai && u.email && env.AI_KEY),
+          b.requestKey || null,
         );
         await run("update projects set updated=now() where id=$1", project);
       });
+      if (duplicate) return res.json({ project: duplicate });
       if (env.VERCEL) await worker(project);
       return res.json({ project });
     } else requireThat(false);
@@ -322,10 +364,25 @@ app.get("/api/state", async (req, res) => {
     brand = env.BRAND || "AI App Factory";
   if (!u) return res.json({ brand });
   let o = u.org;
+  const [settings] = await q("select * from ai_settings where id=1");
+  const [budget] = await q(
+    "select coalesce(sum(tokens),0)::int spent from ai_budget where uid=$1 and created>=date_trunc('month',now())",
+    u.uid,
+  );
   res.json({
     u,
     brand,
-    ai: !!env.AI_KEY && !!u.email,
+    ai: settings.enabled && !!env.AI_KEY && !!u.email,
+    modelBudget: {
+      spent: budget.spent,
+      limit: settings.budget || Number(env.AI_MONTHLY_TOKENS || 200000),
+    },
+    oversight: ["Administrator", "Owner"].includes(u.role)
+      ? await q(
+          "select j.status,count(*)::int jobs from jobs j join projects p on p.id=j.project where org=$1 group by j.status",
+          o,
+        )
+      : null,
     projects: await q(
       "select * from projects where org=$1 order by updated desc",
       o,
@@ -347,6 +404,14 @@ app.get("/api/state", async (req, res) => {
     ),
     admin: u.root
       ? {
+          settings: {
+            ...settings,
+            budget: settings.budget || Number(env.AI_MONTHLY_TOKENS || 200000),
+            providerConfigured: !!env.AI_KEY,
+          },
+          totals: await q(
+            "select model,count(*)::int tasks,coalesce(sum((tokens->>'total_tokens')::bigint),0)::text tokens,sum((tokens->>'estimated_usd')::numeric)::text estimate from usage group by model",
+          ),
           users: await q("select id,email,disabled,created from users"),
           activity: await q("select * from audit order by id desc limit 100"),
           usage: await q("select * from usage order by id desc limit 100"),

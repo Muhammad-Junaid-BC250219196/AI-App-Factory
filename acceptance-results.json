@@ -1,0 +1,102 @@
+{
+  "business": {
+    "prompt": "Create a multi-page business website with premium UI, responsive design, functional contact form, backend integration, and SEO foundations.",
+    "passed": [
+      "Generated, validated and unpacked ZIP",
+      "Installed dependencies",
+      "Compiled",
+      "Started exported runtime",
+      "Page routes, SEO, contact write and private inbox",
+      "375px viewport width"
+    ],
+    "errors": [],
+    "skipped": [
+      "Production security and load review"
+    ]
+  },
+  "crm": {
+    "prompt": "Create a professional CRM with authentication, customer management, contacts, leads, pipelines, dashboards, search, filtering, and database persistence.",
+    "passed": [
+      "Generated, validated and unpacked ZIP",
+      "Installed dependencies",
+      "Compiled",
+      "Started exported runtime",
+      "Account registration and sign-in",
+      "Contact, pipeline, dashboard, search, filter, account isolation and persistence across restart",
+      "375px viewport width"
+    ],
+    "errors": [],
+    "skipped": [
+      "Production security and load review"
+    ]
+  },
+  "commerce": {
+    "prompt": "Create a working ecommerce application with products, categories, cart, checkout workflow, customer accounts, and order management.",
+    "passed": [
+      "Generated, validated and unpacked ZIP",
+      "Installed dependencies",
+      "Compiled",
+      "Started exported runtime",
+      "Account registration and sign-in",
+      "Inventory permission, category, cart, account, checkout, stock, fulfilment and order history",
+      "375px viewport width"
+    ],
+    "errors": [],
+    "skipped": [
+      "Production security and load review",
+      "Online payment settlement"
+    ]
+  },
+  "assistant": {
+    "prompt": "Create an AI-powered application with an actual model API integration, conversation history, error handling, and usage tracking.",
+    "passed": [
+      "Generated, validated and unpacked ZIP",
+      "Installed dependencies",
+      "Compiled",
+      "Started exported runtime",
+      "Account registration and sign-in",
+      "No-key error and usage without fabricated output",
+      "375px viewport width"
+    ],
+    "errors": [],
+    "skipped": [
+      "Production security and load review",
+      "Paid model response, successful history and live token accounting"
+    ]
+  },
+  "mobile": {
+    "prompt": "Create a functional cross-platform mobile application with navigation, authentication, forms, data persistence, and responsive mobile UI.",
+    "passed": [
+      "Generated, validated and unpacked ZIP",
+      "Installed dependencies",
+      "Compiled",
+      "Started exported runtime",
+      "Account registration and sign-in",
+      "Mobile web navigation, form, login and persistence",
+      "Capacitor android project created",
+      "Capacitor ios project created",
+      "375px viewport width"
+    ],
+    "errors": [],
+    "skipped": [
+      "Production security and load review",
+      "Native compilation, signing and device execution"
+    ]
+  },
+  "racing": {
+    "prompt": "Create a genuine playable 3D racing game with full vehicle control, acceleration, braking, reverse, steering, drifting, 3D environment, camera switching, and actual physics.",
+    "passed": [
+      "Generated, validated and unpacked ZIP",
+      "Installed dependencies",
+      "Compiled",
+      "Started exported runtime",
+      "WebGL context, forward and reverse speed, camera changes, steering and drift inputs",
+      "375px viewport width"
+    ],
+    "errors": [],
+    "skipped": [
+      "Production security and load review",
+      "Physical accuracy, lap completion and hardware FPS benchmark"
+    ]
+  }
+}

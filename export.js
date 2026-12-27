@@ -1,6 +1,26 @@
+import { decode } from "./core/format.js";
+import { validate } from "./core/pipeline.js";
 import { zipSync, strToU8 } from "fflate";
 import { readFileSync } from "node:fs";
 export function bundle(v) {
+  const doc = decode(v.source);
+  if (doc) {
+    const report = validate(doc);
+    const entries = {
+      ...doc.files,
+      "project.json": JSON.stringify(doc.spec, null, 2),
+      "checks.txt": report,
+      "release.json": JSON.stringify({ version: v.id, project: v.project }),
+    };
+    return Buffer.from(
+      zipSync(
+        Object.fromEntries(
+          Object.entries(entries).map(([k, x]) => [k, strToU8(x)]),
+        ),
+      ),
+    );
+  }
+
   let oauth = v.source.includes("/auth/google"),
     mobile = /android|ios|mobile/i.test(v.target + " " + v.prompt),
     kind = v.source.match(/data-engine="(shop|booking)"/)?.[1];

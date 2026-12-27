@@ -93,6 +93,35 @@ test("Factory integration", async (t) => {
       await b("project/" + pid, null, 401);
     },
   );
+  await t.test(
+    "Multi-file checkpoints, deduplication and model authorization",
+    async () => {
+      const request = {
+        requestKey: crypto.randomUUID(),
+        prompt: "Create a CRM with contacts",
+      };
+      const first = await a("build", request);
+      const replay = await a("build", request);
+      assert.equal(first.project, replay.project);
+      await a("models", { budget: 1000, enabled: "on" }, 403);
+      for (let i = 0; i < 50; i++) {
+        const list = await a("project/" + first.project);
+        assert.equal(list.length, 1);
+        if (list[0].source) {
+          assert.equal(JSON.parse(list[0].source).spec.kind, "crm");
+          const next = await job("Change accent color to teal", first.project);
+          assert.match(JSON.parse(next.source).files["src/style.css"], /teal/);
+          const files = await a(
+            "project/" + first.project + "?download=" + next.id,
+          );
+          assert.ok(files["routes.js"] && files["migration.sql"]);
+          return;
+        }
+        await delay(150);
+      }
+      assert.fail("No project generated");
+    },
+  );
   await t.test("Revision, undo, failed syntax and recovery", async () => {
     assert.match((await job("change color to orange", pid)).source, /orange/);
     assert.doesNotMatch((await job("undo", pid)).source, /orange/);

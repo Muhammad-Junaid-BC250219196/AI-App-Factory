@@ -1,5 +1,7 @@
 # AI App Factory · engineering handoff
 
+**Core engine v2** — Start with [the upgrade guide](CORE-RELEASE.md), [audit](CORE-AUDIT.md) and [acceptance report](acceptance-results.json). The instructions below document the original engine and remain relevant for legacy projects.
+
 **Development build. Do not open public registration or accept live payments.** The local workflow is functional. Arbitrary full-stack development, distributed execution, native release builds and store publishing remain unfinished. See REQUIREMENTS.md for the itemized scope and PLAN.md for sequencing.
 
 ## Run and review

@@ -1,3 +1,5 @@
+import ProjectPanel from "./ProjectPanel.jsx";
+import { modern } from "./core/format.js";
 import React, { useState as state, useEffect, useRef } from "react";
 import { createRoot } from "react-dom/client";
 import {
@@ -92,6 +94,42 @@ const starters = [
   ],
   ["Task manager", "Web", "Create a task list", Globe],
   ["Virtual slots", "Game", "Create a virtual coin slot game", Gamepad2],
+  [
+    "Business website",
+    "Web",
+    "Build a multi-page business website with a contact form",
+    Globe,
+  ],
+  [
+    "Sales CRM",
+    "Web",
+    "Create a CRM with customers, leads and a pipeline",
+    Users,
+  ],
+  [
+    "Commerce platform",
+    "Web",
+    "Build a shop with product categories, customer accounts and orders",
+    Box,
+  ],
+  [
+    "AI assistant",
+    "Web",
+    "Build an AI assistant with model API and usage tracking",
+    Command,
+  ],
+  [
+    "Mobile journal",
+    "Mobile",
+    "Create a cross-platform mobile application with authentication and a journal",
+    Smartphone,
+  ],
+  [
+    "3D racing",
+    "Game",
+    "Create a 3D racing game with vehicle physics and drifting",
+    Gamepad2,
+  ],
 ];
 const busy = (r) => ["Building", "Queued"].includes(r?.status);
 function Logo() {
@@ -184,6 +222,7 @@ function App() {
     try {
       let r = await api("build" + (pid ? "/" + pid : ""), {
         prompt: text,
+        requestKey: crypto.randomUUID(),
         target,
         source,
         ai,
@@ -360,35 +399,37 @@ function App() {
   );
   const gallery = (
     <div className="cards">
-      {starters.slice(0, home ? 3 : 5).map(([name, t, p, I], i) => (
-        <button
-          className="card"
-          key={name}
-          onClick={() => {
-            nav("Home");
-            type(p);
-            platform(t);
-            setTimeout(() => field.current?.focus(), 50);
-          }}
-        >
-          {i < 3 ? (
-            <Art i={i} />
-          ) : (
-            <div className="center">
-              <I size={38} />
+      {starters
+        .slice(0, home ? 3 : starters.length)
+        .map(([name, t, p, I], i) => (
+          <button
+            className="card"
+            key={name}
+            onClick={() => {
+              nav("Home");
+              type(p);
+              platform(t);
+              setTimeout(() => field.current?.focus(), 50);
+            }}
+          >
+            {i < 3 ? (
+              <Art i={i} />
+            ) : (
+              <div className="center">
+                <I size={38} />
+              </div>
+            )}
+            <div className="row">
+              <b>{name}</b>
+              <span className="grow" />
+              <ArrowUpRight />
             </div>
-          )}
-          <div className="row">
-            <b>{name}</b>
-            <span className="grow" />
-            <ArrowUpRight />
-          </div>
-          <small>
-            <I size={14} />
-            {t === "Mobile" ? "Mobile app" : t === "Web" ? "Web app" : "Game"}
-          </small>
-        </button>
-      ))}
+            <small>
+              <I size={14} />
+              {t === "Mobile" ? "Mobile app" : t === "Web" ? "Web app" : "Game"}
+            </small>
+          </button>
+        ))}
     </div>
   );
   const projects = d.projects
@@ -509,15 +550,27 @@ function App() {
                 <h1>What will you build today?</h1>
                 <p>
                   {browserOnly
-                    ? "Build a shop, booking app, task list, racing game or virtual slots."
+                    ? "Create a CRM, storefront, mobile journal, business site or 3D racer."
                     : "Describe your idea and turn it into a working app."}
                 </p>
                 {composer}
                 <div className="chips">
                   {[
-                    ["Website", "Web", "Create an ecommerce website "],
-                    ["Mobile app", "Mobile", "Build a mobile booking app "],
-                    ["Game", "Game", "Create a racing game "],
+                    [
+                      "Website",
+                      "Web",
+                      "Create an ecommerce website with categories and customer accounts ",
+                    ],
+                    [
+                      "Mobile app",
+                      "Mobile",
+                      "Build a cross-platform mobile application with navigation and login ",
+                    ],
+                    [
+                      "Game",
+                      "Game",
+                      "Build a 3D racing game with vehicle physics ",
+                    ],
                   ].map(([n, t, p], i) => {
                     let I = [Globe, Smartphone, Gamepad2][i];
                     return (
@@ -661,7 +714,7 @@ function App() {
                 <p>
                   {d.ai
                     ? "Select Local in the composer to switch to AI. Prompts and current HTML are sent to the configured provider."
-                    : "Local engines support stores, bookings, task lists, racing and virtual slots. Custom AI generation requires sign-in and server configuration."}
+                    : "Local engines include business sites, CRM, commerce, AI chat, mobile journals, racing and legacy starters. Custom AI generation requires sign-in and server configuration."}
                 </p>
                 <h3>Voice recognition</h3>
                 <select value={lang} onChange={(e) => speak(e.target.value)}>
@@ -707,6 +760,20 @@ function App() {
                       </button>
                     ),
                 )}
+                {d.modelBudget && (
+                  <p>
+                    Model tokens used or reserved · {d.modelBudget.spent} /{" "}
+                    {d.modelBudget.limit}
+                  </p>
+                )}
+                {d.oversight && (
+                  <p>
+                    Workspace history ·{" "}
+                    {d.oversight
+                      .map((x) => x.status + " " + x.jobs)
+                      .join(" · ") || "No builds yet"}
+                  </p>
+                )}
                 {d.stats.map((j) => (
                   <button key={j.id} onClick={() => nav("Studio", j.project)}>
                     {new Date(j.created).toLocaleString()} · {j.status} ·{" "}
@@ -745,6 +812,63 @@ function App() {
             )}
             {page === "Admin" && d.admin && (
               <>
+                <h3>Generation settings</h3>
+                <p>
+                  Provider key on server ·{" "}
+                  {d.admin.settings.providerConfigured
+                    ? "configured"
+                    : "missing"}
+                </p>
+                {form(
+                  "models",
+                  <>
+                    <label>
+                      Model access
+                      <select
+                        name="enabled"
+                        defaultValue={d.admin.settings.enabled ? "on" : "off"}
+                      >
+                        <option>on</option>
+                        <option>off</option>
+                      </select>
+                    </label>
+                    <label>
+                      Standard model
+                      <input
+                        name="standard"
+                        defaultValue={d.admin.settings.standard || ""}
+                        placeholder="Server default"
+                      />
+                    </label>
+                    <label>
+                      Advanced model
+                      <input
+                        name="advanced"
+                        defaultValue={d.admin.settings.advanced || ""}
+                        placeholder="Server default"
+                      />
+                    </label>
+                    <label>
+                      Monthly tokens per user
+                      <input
+                        name="budget"
+                        type="number"
+                        min="1"
+                        defaultValue={d.admin.settings.budget}
+                      />
+                    </label>
+                  </>,
+                  "Save routing",
+                )}
+                <h3>All-time usage</h3>
+                {d.admin.totals.map((t) => (
+                  <p key={t.model}>
+                    {t.model} · {t.tasks} tasks · {t.tokens} tokens ·{" "}
+                    {t.estimate
+                      ? "$" + t.estimate + " estimated"
+                      : "cost unavailable"}
+                  </p>
+                ))}
                 <h3>Plans</h3>
                 {form(
                   "plan",
@@ -800,6 +924,7 @@ function Studio({ rows, composer, build, pid, viewer, type, lang }) {
     v = rows.find((j) => j.id === selected) || last;
   useEffect(() => {
     choose("");
+    show("Preview");
   }, [last?.id]);
   useEffect(() => {
     edit(v?.source || "");
@@ -864,7 +989,12 @@ function Studio({ rows, composer, build, pid, viewer, type, lang }) {
       </div>
       <div className="editor">
         <div className="row">
-          {["Preview", "Code", "History"].map((t) => (
+          {[
+            "Preview",
+            "Code",
+            ...(modern(draft) ? ["Quality"] : []),
+            "History",
+          ].map((t) => (
             <button
               key={t}
               className={t === tab ? "active" : ""}
@@ -916,6 +1046,13 @@ function Studio({ rows, composer, build, pid, viewer, type, lang }) {
               ? "No successful build yet"
               : "Preparing project…"}
           </div>
+        ) : modern(draft) ? (
+          <ProjectPanel
+            key={v.id}
+            {...{ draft, edit, tab, viewer, build }}
+            busy={busy(rows.at(-1))}
+            original={v.source}
+          />
         ) : (
           <>
             {tab === "Code" ? (

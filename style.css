@@ -575,3 +575,64 @@ details {
     font-size: 16px;
   }
 }
+.projectline {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px;
+  flex-wrap: wrap;
+  border-block: 1px solid var(--line);
+}
+.running:not([hidden]) {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 420px;
+}
+.files {
+  display: grid;
+  grid-template-columns: 180px minmax(0, 1fr);
+  min-height: 370px;
+  flex: 1;
+  gap: 10px;
+}
+.files > div {
+  overflow: auto;
+}
+.files button {
+  font: 12px monospace;
+  gap: 6px;
+}
+.files .code {
+  height: 100%;
+  min-width: 0;
+  white-space: pre;
+}
+.quality {
+  overflow: auto;
+  min-height: 360px;
+  flex: 1;
+}
+.quality article {
+  background: var(--bg);
+  border: 1px solid var(--line);
+}
+.quality progress {
+  width: 100%;
+}
+@media (max-width: 650px) {
+  .files {
+    grid-template-columns: 1fr;
+  }
+  .files > div {
+    display: flex;
+  }
+  .running {
+    min-height: 540px;
+  }
+  .editor {
+    min-height: 740px;
+  }
+}

@@ -15,3 +15,9 @@ create table if not exists audit(id bigserial primary key,uid uuid references us
 alter table jobs add column if not exists use_ai boolean not null default false;
 create index if not exists jobs_history on jobs(project,created);
 create index if not exists jobs_ready on jobs(created) where status='Queued';
+create table if not exists ai_budget(job uuid references jobs,uid uuid references users,attempt integer not null,tokens integer not null check(tokens>=0),created timestamptz default now(),primary key(job,attempt));
+create index if not exists ai_user_period on ai_budget(uid,created);
+alter table jobs add column if not exists request_key uuid;
+create unique index if not exists job_nonce on jobs(uid,request_key) where request_key is not null;
+create table if not exists ai_settings(id integer primary key check(id=1),enabled boolean not null,standard text,advanced text,budget integer check(budget>0));
+insert into ai_settings(id,enabled) values(1,true) on conflict do nothing;

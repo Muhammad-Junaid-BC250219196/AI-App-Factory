@@ -1,0 +1,26 @@
+:root {
+  --accent: #12675a;
+  --paper: #f1f8f6;
+}
+main {
+  max-width: 900px;
+}
+.question {
+  margin-left: 15%;
+  background: var(--accent);
+  color: white;
+  white-space: pre-wrap;
+}
+.answer {
+  margin-right: 10%;
+  white-space: pre-wrap;
+}
+form {
+  position: sticky;
+  bottom: 10px;
+  max-width: none;
+  box-shadow: 0 8px 30px #17393110;
+}
+form textarea {
+  min-height: 68px;
+}

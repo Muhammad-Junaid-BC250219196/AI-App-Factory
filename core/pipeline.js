@@ -1,0 +1,374 @@
+import { readFileSync } from "node:fs";
+import { parse } from "acorn";
+import { plan, domains } from "./plan.js";
+import { modern, decode } from "./format.js";
+import { modelPatch } from "./provider.js";
+const read = (path) =>
+  readFileSync("core/" + path, "utf8").replaceAll("\r\n", "\n");
+const kinds = Object.keys(domains);
+export const trusted = [
+  read("apps/base.js"),
+  ...kinds.filter((k) => k !== "custom").map((k) => read("apps/" + k + ".js")),
+];
+const escape = (s) =>
+  s
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;");
+export function markup(spec) {
+  const name = escape(spec.name);
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${name}</title><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><meta name="api" content=""><meta name="config" content="${escape(JSON.stringify({ industry: spec.industry, currency: spec.currency }))}"><meta name="description" content="${name} · ${escape(spec.features.join(", "))}"><link rel="stylesheet" href="style.css"></head><body><aside></aside><header><strong>${name}</strong><nav aria-label="Main"></nav><button data-action="theme" aria-label="Toggle color scheme">◐</button></header><output aria-live="polite"></output><main></main>${spec.kind === "racing" ? '<script src="three.js"></script>' : ""}<script src="base.js"></script><script src="app.js"></script></body></html>`;
+}
+function packages(s) {
+  return JSON.stringify(
+    {
+      name: "factory-" + s.kind,
+      version: "1.0.0",
+      private: true,
+      type: "module",
+      scripts: {
+        build: "node build.mjs",
+        start: s.kind === "racing" ? "node serve.mjs" : "node runtime.mjs",
+      },
+      dependencies: {
+        esbuild: "0.28.2",
+        ...(s.kind === "racing"
+          ? { three: "0.188.0" }
+          : { express: "5.3.0", "express-rate-limit": "8.7.6" }),
+        ...(s.kind === "mobile" &&
+          Object.fromEntries(
+            ["core", "android", "ios", "cli"].map((k) => [
+              "@capacitor/" + k,
+              "7.4.3",
+            ]),
+          )),
+      },
+    },
+    null,
+    2,
+  );
+}
+function frontend(s, f) {
+  f["src/index.html"] = markup(s);
+  if (s.kind === "business")
+    for (let page of ["services", "contact"])
+      f["src/" + page + ".html"] = markup(s).replace(
+        "</title>",
+        " · " + page + "</title>",
+      );
+  f["src/style.css"] =
+    read("apps/base.css") +
+    "\n" +
+    (s.kind === "custom" ? "" : read("apps/" + s.kind + ".css")) +
+    (s.accent ? "\n:root{--accent:" + s.accent + "}" : "");
+  f["src/base.js"] = trusted[0];
+  f["src/app.js"] =
+    s.kind === "custom"
+      ? "// model must implement"
+      : read("apps/" + s.kind + ".js");
+}
+function release(s, f) {
+  f["package.json"] = packages(s);
+  f["build.mjs"] = read("build.mjs");
+  f["README.md"] =
+    "# " +
+    s.name +
+    "\n\nReview all sources. Use Node 24 on an isolated host. Run npm install, npm run build and npm start. Open http://127.0.0.1:4000. Deploy on a separate HTTPS origin. Never expose environment values in client files. Use a persistent volume for DB_PATH. HOST defaults to loopback.\n\n" +
+    {
+      custom:
+        "Model-generated code requires independent review and sandbox tests before running.",
+      business:
+        "Use a long random OWNER_KEY as a bearer token for GET /api/inbox. Replace studio copy before publishing.",
+      crm: "Accounts are independent. Each deal stores a company and primary contact. Registration is open. Configure external email verification before production.",
+      commerce:
+        "Configure a long random OWNER_KEY on the server. Open Manage to create stock and update orders. Orders use payment on delivery.",
+      assistant:
+        "Configure MODEL_KEY on the server. Optional MODEL_NAME and MODEL_URL select an HTTPS chat-completions service. Set spending limits at the provider before opening registration.",
+      mobile:
+        "Set the API meta tag in src/index.html to your backend HTTPS origin for native builds. Set APP_ORIGIN on the server to the exact Capacitor webview origin. Rebuild, then run npx cap add android or npx cap add ios and npx cap sync. Use Android Studio or Xcode to sign and test.",
+      racing:
+        "Serve dist as static files. WebGL 2 required. Use WASD, Space to drift, C to switch camera or touch buttons. A circuit game with arcade vehicle dynamics, not an open world simulator.",
+    }[s.kind];
+  if (s.kind === "mobile")
+    f["capacitor.config.json"] = JSON.stringify(
+      {
+        appId: "app.factory.p" + crypto.randomUUID().replaceAll("-", ""),
+        appName: s.name,
+        webDir: "dist",
+      },
+      null,
+      2,
+    );
+  if (s.kind === "racing") f["serve.mjs"] = read("serve.mjs");
+}
+const domainPaths = [
+  "src/index.html",
+  "src/services.html",
+  "src/contact.html",
+  "src/base.js",
+  "src/app.js",
+  "src/style.css",
+  "server.js",
+  "routes.js",
+  "migration.sql",
+  "capacitor.config.json",
+  "serve.mjs",
+  "package.json",
+  "README.md",
+  "build.mjs",
+];
+export function validate(doc) {
+  if (
+    doc.factoryVersion !== 2 ||
+    !doc.spec ||
+    !kinds.includes(doc.spec.kind) ||
+    !Array.isArray(doc.spec.pending) ||
+    !Array.isArray(doc.spec.features) ||
+    !Array.isArray(doc.spec.unsupported)
+  )
+    throw Error("Invalid project specification");
+  if (
+    !Array.isArray(doc.stages) ||
+    !doc.stages.every(
+      (t) =>
+        typeof t?.name === "string" &&
+        Array.isArray(t.dependencies) &&
+        t.dependencies.every((x) => typeof x === "string"),
+    )
+  )
+    throw Error("Invalid stage metadata");
+  for (const key of [
+    "name",
+    "category",
+    "brief",
+    "frontend",
+    "backend",
+    "authentication",
+    "design",
+    "deployment",
+    "complexity",
+    "database",
+  ])
+    if (typeof doc.spec[key] !== "string")
+      throw Error("Invalid specification field: " + key);
+  if (
+    doc.spec.review &&
+    (!Array.isArray(doc.spec.review) ||
+      !doc.spec.review.every(
+        (t) => typeof t?.request === "string" && typeof t.scope === "string",
+      ))
+  )
+    throw Error("Invalid review");
+  const f = doc.files;
+  if (
+    !f ||
+    Array.isArray(f) ||
+    typeof f !== "object" ||
+    JSON.stringify(doc).length > 149000
+  )
+    throw Error("Invalid project or project exceeds 149 KB");
+  const k = doc.spec.kind;
+  for (const p of [
+    "src/index.html",
+    "src/app.js",
+    "src/base.js",
+    "src/style.css",
+    "package.json",
+    "build.mjs",
+    ...(k === "racing"
+      ? ["serve.mjs"]
+      : ["server.js", "routes.js", "migration.sql"]),
+    ...(k === "business" ? ["src/contact.html", "src/services.html"] : []),
+    ...(k === "mobile" ? ["capacitor.config.json"] : []),
+  ])
+    if (!f[p]) throw Error("Missing " + p);
+  for (const [p, source] of Object.entries(f)) {
+    if (
+      !domainPaths.includes(p) ||
+      typeof source !== "string" ||
+      !source.trim()
+    )
+      throw Error("Unexpected or empty project file: " + p.slice(0, 100));
+    if (/(?:sk-[a-zA-Z0-9_-]{25,}|-----BEGIN .*PRIVATE KEY-----)/.test(source))
+      throw Error("Possible embedded key in " + p);
+    if (p.endsWith(".json")) JSON.parse(source);
+    if (
+      p.endsWith(".html") &&
+      (!source.includes("<main") ||
+        !source.includes("<title>") ||
+        /<(?:iframe|object|base\b|embed)|<script(?! src="(?:base|app|three)\.js"><\/script>)/i.test(
+          source,
+        ))
+    )
+      throw Error("Use the supported document structure in " + p);
+    if (p.endsWith(".js") || p.endsWith(".mjs")) {
+      try {
+        const ast = parse(source, {
+          ecmaVersion: "latest",
+          sourceType: p.startsWith("src/") ? "script" : "module",
+        });
+        for (const node of ast.body)
+          if (node.type === "ImportDeclaration") {
+            const n = node.source.value;
+            if (
+              n.startsWith("./")
+                ? !Object.hasOwn(f, n.slice(2))
+                : !n.startsWith("node:") &&
+                  !Object.hasOwn(JSON.parse(f["package.json"]).dependencies, n)
+            )
+              throw Error("Missing import " + n);
+          }
+      } catch (e) {
+        throw Error(p + ": " + e.message);
+      }
+    }
+  }
+  if (k !== "racing" && !/export\s+function\s+routes\s*\(/.test(f["routes.js"]))
+    throw Error("routes.js: expected a named routes export");
+  if (
+    f["package.json"] !== packages(doc.spec) ||
+    f["build.mjs"] !== read("build.mjs")
+  )
+    throw Error("Build policy prevents changes to commands or dependencies");
+  return (
+    "Source validated · " +
+    Object.keys(f).length +
+    " files. Passed structure, import, JSON and script syntax checks. Build, runtime, device, security and functional tests require independent evidence."
+  );
+}
+function taskGraph(s, f) {
+  const tasks = [],
+    done = new Set();
+  function stage(name, dependencies, fn) {
+    if (!dependencies.every((x) => done.has(x)))
+      throw Error("Missing prerequisite for " + name);
+    fn();
+    tasks.push({ name, dependencies });
+    done.add(name);
+  }
+  stage("Requirements", [], () => {
+    if (!s.brief.trim()) throw Error("Missing brief");
+  });
+  stage("Architecture", ["Requirements"], () => {
+    if (s.unsupported.length)
+      throw Error(
+        "Unsupported: " +
+          s.unsupported.join(", ") +
+          ". Available alternative: " +
+          s.frontend +
+          " with " +
+          s.backend +
+          ". Revise the brief to proceed.",
+      );
+  });
+  stage("Design", ["Architecture"], () => {
+    if (!s.design) throw Error("Missing design");
+  });
+  stage("Frontend", ["Design"], () => frontend(s, f));
+  if (s.kind !== "racing") {
+    stage(
+      "Database",
+      ["Architecture"],
+      () =>
+        (f["migration.sql"] =
+          read("server/base.sql") +
+          (s.kind === "custom" ? "" : read("server/" + s.kind + ".sql"))),
+    );
+    stage(
+      "Backend",
+      ["Database"],
+      () => (f["server.js"] = read("server/base.js")),
+    );
+    stage(
+      "API",
+      ["Backend", "Frontend"],
+      () =>
+        (f["routes.js"] =
+          s.kind === "custom"
+            ? "// export function routes({app,db,auth,owner,str,valid})"
+            : read("server/" + s.kind + ".js")),
+    );
+  }
+  stage("Package", [s.kind === "racing" ? "Frontend" : "API"], () =>
+    release(s, f),
+  );
+  return tasks;
+}
+export async function pipeline(j) {
+  if (j.input || (/^undo\b/i.test(j.prompt) && j.source)) return;
+  let doc = decode(j.source);
+  if (!doc && j.source) return;
+  const s = doc?.spec || plan(j.prompt, j.target);
+  if (!doc && s.unsupported.length)
+    throw Error(
+      "Unsupported: " +
+        s.unsupported.join(", ") +
+        ". Use the Node/SQLite web stack, Capacitor or Three.js circuit adapter instead.",
+    );
+  if (s.kind === "custom" && !(j.use_ai && j.email && process.env.AI_KEY))
+    return;
+  let summary,
+    changed = [];
+  if (!doc) {
+    let files = {};
+    doc = { factoryVersion: 2, spec: s, files, stages: taskGraph(s, files) };
+    summary =
+      s.category +
+      " · " +
+      s.complexity +
+      " · " +
+      s.frontend +
+      " · " +
+      s.backend;
+  } else {
+    validate(doc);
+    const p = j.prompt;
+    const color = p.match(
+      /#[0-9a-f]{6}|\b(?:teal|orange|blue|green|pink|purple|red|black)\b/i,
+    )?.[0];
+    if (color && /theme|accent|color|rang/i.test(p)) {
+      doc.files["src/style.css"] += "\n:root{--accent:" + color + "}";
+      changed = ["src/style.css"];
+      summary = "Applied " + color + " accent";
+    } else if (
+      /mobile responsive|improve mobile|more professional|professional dashboard/i.test(
+        p,
+      )
+    ) {
+      doc.files["src/style.css"] +=
+        "\narticle,form{box-shadow:0 8px 28px #1012250b} @media(max-width:560px){.grid,.split,.board{grid-template-columns:1fr}nav{flex-wrap:wrap}input,select,button{font-size:16px;min-height:46px}}";
+      changed = ["src/style.css"];
+      summary = "Updated responsive layout and control spacing";
+    } else if (!j.use_ai || !j.email || !process.env.AI_KEY)
+      throw Error(
+        "This revision requires AI access. Try changing the accent or improving mobile responsiveness, or edit an individual file.",
+      );
+  }
+  if (j.use_ai && j.email && process.env.AI_KEY && !changed.length) {
+    const patch = await modelPatch(j, doc, validate);
+    if (
+      !j.source &&
+      s.kind === "custom" &&
+      (!patch["src/app.js"] || !patch["routes.js"] || !patch["migration.sql"])
+    )
+      throw Error(
+        "Incomplete custom project. Missing client, routes or schema.",
+      );
+    if (!Object.keys(patch).length) throw Error("No source changes returned");
+    changed = Object.keys(patch);
+    Object.assign(doc.files, patch);
+    summary = "Model edits · " + changed.join(", ");
+  }
+  if (j.source)
+    doc.changes = [
+      ...(doc.changes || []),
+      { request: j.prompt.slice(0, 350), changed },
+    ].slice(-8);
+  validate(doc);
+  return [
+    JSON.stringify(doc),
+    summary +
+      " · source generated. Review scope and untested items in Quality.",
+  ];
+}

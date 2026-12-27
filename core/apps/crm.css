@@ -1,0 +1,34 @@
+:root {
+  --accent: #4c44c6;
+}
+main {
+  max-width: 1440px;
+}
+main h1 {
+  font-size: 36px;
+}
+.grid article:first-child .metric {
+  color: #8171ed;
+}
+.board {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(180px, 100%), 1fr));
+  gap: 12px;
+}
+.board section {
+  border-top: 3px solid var(--accent);
+  padding: 12px 0;
+}
+.board section:nth-child(4) {
+  border-color: #209571;
+}
+.board article {
+  padding: 14px;
+}
+.board h3 {
+  font-size: 15px;
+}
+.board select {
+  width: 100%;
+  margin-top: 10px;
+}

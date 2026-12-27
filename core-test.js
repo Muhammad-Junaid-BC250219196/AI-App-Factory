@@ -1,0 +1,122 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { mkdtempSync } from "node:fs";
+import { plan } from "./core/plan.js";
+import { generate, check } from "./engine.js";
+import { selectFiles } from "./core/provider.js";
+import { bundle } from "./export.js";
+const job = {
+  prompt: "Build a professional CRM named Atlas with sales pipelines in PKR",
+};
+const [source] = await generate(job);
+test("Scope, platform, unsupported technologies and request mapping", async () => {
+  assert.equal(
+    plan("build a multi-tenant enterprise SaaS CRM").complexity,
+    "enterprise",
+  );
+  assert.equal(plan("ERP inventory").category, "ERP");
+  assert.equal(plan("2.5D racing game").game, "2.5D");
+  assert.equal(plan("mobile app for iOS").kind, "mobile");
+  assert.equal(plan("3D racer").kind, "racing");
+  assert.equal(plan("dental business website").industry[0], "Dental care");
+  await assert.rejects(
+    generate({ prompt: "Multiplayer open world racing in Unity" }),
+    /Unsupported/,
+  );
+  assert.equal(JSON.parse(source).spec.currency, "PKR");
+  assert.equal(JSON.parse(source).spec.name, "Atlas");
+});
+test("Incremental change preserves backend and limits model context", async () => {
+  const before = JSON.parse(source),
+    [after] = await generate({
+      source,
+      prompt: "Change the theme color to orange",
+    });
+  const edited = JSON.parse(after);
+  assert.deepEqual(
+    Object.keys(before.files).filter(
+      (p) => before.files[p] !== edited.files[p],
+    ),
+    ["src/style.css"],
+  );
+  assert.deepEqual(
+    selectFiles(
+      { source, prompt: "Only adjust typography in src/style.css" },
+      before,
+    ),
+    ["src/style.css"],
+  );
+});
+test("Reject path injection, invalid scripts, unsafe package changes and malformed snapshots", () => {
+  for (const [p, v] of [
+    ["../secret", "x"],
+    ["src/app.js", "let = ("],
+    ["package.json", '{"scripts":{"start":"bad"}}'],
+    ["src/index.html", "<title>A</title><main><script>alert(1)</script>"],
+  ]) {
+    let doc = JSON.parse(source);
+    doc.files[p] = v;
+    let bad = JSON.stringify(doc);
+    assert.throws(() => check(bad));
+    assert.throws(() => bundle({ source: bad }));
+  }
+});
+test("Controlled provider contract: one targeted syntax repair, reserved budget and routing", async (t) => {
+  delete process.env.DATABASE_URL;
+  process.env.DATA_DIR = mkdtempSync("/tmp/planner-db-");
+  process.env.AI_KEY = "test-only";
+  process.env.AI_ADVANCED = "fixture-large";
+  process.env.AI_URL = "https://fixture.invalid/v1";
+  const { q } = await import("./db.js");
+  const uid = crypto.randomUUID(),
+    id = crypto.randomUUID(),
+    project = crypto.randomUUID();
+  await q("insert into users(id) values($1)", uid);
+  await q("insert into jobs(id,uid) values($1,$2)", id, uid);
+  const old = globalThis.fetch,
+    requests = [];
+  t.after(() => {
+    globalThis.fetch = old;
+  });
+  globalThis.fetch = async (url, opts) => {
+    assert.equal(url, "https://fixture.invalid/v1/chat/completions");
+    const req = JSON.parse(opts.body);
+    requests.push(JSON.parse(req.messages[1].content));
+    assert.equal(req.model, "fixture-large");
+    const response = {
+      files: {
+        "src/app.js":
+          requests.length === 1
+            ? "const x = ("
+            : JSON.parse(source).files["src/app.js"] + "\n// repaired",
+      },
+    };
+    return Response.json({
+      usage: { prompt_tokens: 20, completion_tokens: 15, total_tokens: 35 },
+      choices: [{ message: { content: JSON.stringify(response) } }],
+    });
+  };
+  const j = {
+    id,
+    source,
+    uid,
+    project,
+    email: "user@example.org",
+    prompt: "Change behavior of src/app.js",
+    use_ai: true,
+  };
+  const [fixed] = await generate(j);
+  assert.ok(fixed.includes("// repaired"));
+  assert.equal(requests.length, 2);
+  assert.deepEqual(Object.keys(requests[1].files), ["src/app.js"]);
+  assert.equal(
+    (await q("select tokens from usage where job=$1", id))[0].tokens
+      .total_tokens,
+    70,
+  );
+  await q("update ai_settings set budget=100 where id=1");
+  await assert.rejects(generate(j), /budget exceeded/);
+  await q("update ai_settings set enabled=false where id=1");
+  await assert.rejects(generate(j), /disabled/);
+  assert.equal(requests.length, 2);
+});

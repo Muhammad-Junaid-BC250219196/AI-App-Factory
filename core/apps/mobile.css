@@ -1,0 +1,40 @@
+:root {
+  --accent: #813a77;
+  --paper: #fcf3fa;
+  --border: #eddce9;
+}
+body {
+  max-width: 580px;
+  margin: auto;
+}
+nav {
+  position: fixed;
+  bottom: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(100%, 580px);
+  background: var(--panel);
+  padding: 12px 6px calc(12px + env(safe-area-inset-bottom));
+  justify-content: space-around;
+  z-index: 4;
+  box-shadow: 0 -5px 30px #82438515;
+}
+nav button {
+  min-height: 46px;
+}
+header {
+  padding-top: max(env(safe-area-inset-top), 18px);
+}
+main {
+  padding: 28px 18px 145px;
+}
+article p {
+  white-space: pre-wrap;
+}
+textarea {
+  min-height: 180px;
+}
+input,
+textarea {
+  font-size: 16px;
+}

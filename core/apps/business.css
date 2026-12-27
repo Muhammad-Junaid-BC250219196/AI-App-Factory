@@ -1,0 +1,35 @@
+:root {
+  --paper: #f5f0e8;
+  --panel: #fffaf3;
+  --ink: #2a3028;
+  --accent: #97472f;
+  --border: #dbd5ca;
+  --muted: #68645a;
+}
+h1,
+header strong,
+h2 {
+  font-family: Georgia, serif;
+  font-weight: 400;
+}
+h1 {
+  font-size: clamp(46px, 6vw, 86px);
+}
+header strong {
+  font-size: 25px;
+}
+.art {
+  min-height: 340px;
+  background:
+    radial-gradient(circle at 68% 22%, #fedda1 0 12%, transparent 12.3%),
+    radial-gradient(ellipse at 100% 108%, #254037 0 47%, transparent 47.4%),
+    radial-gradient(ellipse at 0 90%, #b85435 0 52%, transparent 52.4%), #deb791;
+  border-radius: 45% 45% 8px 8px;
+}
+main .split {
+  align-items: center;
+}
+.primary {
+  border-radius: 40px;
+  padding: 14px 28px;
+}

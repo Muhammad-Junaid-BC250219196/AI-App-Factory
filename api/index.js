@@ -1,9 +1,13 @@
 // Vercel production entry. Keep state in PostgreSQL or in the user's browser.
+import { rateLimit } from "express-rate-limit";
 import express from "express";
 import { generate, check } from "../engine.js";
 import { bundle } from "../export.js";
 const guest = express();
-guest.use(express.json({ limit: "2mb" }));
+guest.use(
+  rateLimit({ limit: 90, windowMs: 60000 }),
+  express.json({ limit: "2mb" }),
+);
 guest.get("/api/state", (_, res) =>
   res
     .set("Cache-Control", "no-store")
@@ -27,6 +31,9 @@ guest.post("/api/local", async (req, res) => {
       input,
       previous,
       browserOnly: true,
+      target: ["Mobile", "Web", "Game"].includes(req.body.target)
+        ? req.body.target
+        : "Web",
     });
     res.json({ source: html, summary, report: check(html) });
   } catch (e) {

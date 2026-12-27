@@ -32,6 +32,7 @@ export async function localRequest(path, body, request) {
   const versions = project.rows.filter((r) => r.source);
   const result = await request("local", {
     prompt: body.prompt,
+    target: project.target,
     input: body.source,
     source: versions.at(-1)?.source,
     previous: /^undo/i.test(body.prompt) ? versions.at(-2)?.source : undefined,

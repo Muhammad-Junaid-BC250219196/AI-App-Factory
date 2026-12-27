@@ -1,3 +1,6 @@
+import { pipeline, validate, trusted } from "./core/pipeline.js";
+import { modern, decode } from "./core/format.js";
+import { readFileSync, existsSync } from "node:fs";
 import { parse } from "acorn";
 import { parse as documentTree } from "parse5";
 const q = async (...args) => (await import("./db.js")).q(...args);
@@ -187,6 +190,7 @@ function run(kind) {
   }
 }
 export function check(source) {
+  if (modern(source)) return validate(decode(source));
   if (!source || source.length > 150000)
     throw Error("Missing or oversized source");
 
@@ -224,6 +228,8 @@ export function check(source) {
 export async function generate(j) {
   let { prompt: p, source: s, input } = j;
   if (input) return [input, "Saved source"];
+  const advanced = await pipeline(j);
+  if (advanced) return advanced;
   if (s && /^undo/i.test(p)) {
     let [v] = j.browserOnly
       ? j.previous
@@ -397,3 +403,7 @@ export const approvedScripts = [
   "booking",
   "tasks",
 ].map((kind) => "(" + run.toString() + ")('" + kind + "')");
+
+approvedScripts.push(...trusted);
+if (existsSync("dist/three.js"))
+  approvedScripts.push(readFileSync("dist/three.js", "utf8"));

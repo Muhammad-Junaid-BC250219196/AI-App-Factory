@@ -1,0 +1,94 @@
+body {
+  background: #101d2d;
+  color: #fff;
+  overflow: hidden;
+  margin: 0;
+}
+header,
+aside,
+output {
+  display: none !important;
+}
+main {
+  padding: 0;
+  max-width: none;
+  height: 100dvh;
+  position: relative;
+  overflow: hidden;
+  animation: none;
+}
+canvas {
+  display: block;
+  touch-action: none;
+}
+.hud,
+.controls,
+.hint {
+  position: absolute;
+  z-index: 1;
+  left: 14px;
+  right: 14px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.hud {
+  top: 14px;
+  justify-content: space-between;
+}
+.hud span,
+.hint,
+button {
+  background: #0b1324dd;
+  color: white;
+  border-radius: 12px;
+  padding: 10px 12px;
+  font-variant-numeric: tabular-nums;
+}
+.hud b {
+  font-size: 20px;
+  color: #a7ffb3;
+}
+.hint {
+  top: 76px;
+  right: auto;
+  font-size: 12px;
+}
+.controls {
+  bottom: 16px;
+  justify-content: space-between;
+}
+button {
+  min-width: 40px;
+  border-color: #fff4;
+  touch-action: none;
+  user-select: none;
+}
+button:active {
+  background: #52717d;
+}
+#gas {
+  background: #c4fa78;
+  color: #141e1a;
+}
+#stat {
+  font-size: 12px;
+}
+@media (max-width: 640px) {
+  .hint {
+    display: none;
+  }
+  .hud {
+    font-size: 12px;
+  }
+  .controls button {
+    padding: 8px;
+  }
+  .controls {
+    left: 6px;
+    right: 6px;
+    gap: 3px;
+    justify-content: center;
+  }
+}
