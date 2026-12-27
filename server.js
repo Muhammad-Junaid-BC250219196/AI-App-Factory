@@ -121,7 +121,7 @@ async function session(req, res, uid, org) {
     .cookie("factory", token, {
       httpOnly: true,
       sameSite: "lax",
-      secure: env.SECURE_COOKIE === "1",
+      secure: !!env.VERCEL || env.SECURE_COOKIE === "1",
       maxAge: 604800000,
     })
     .json({ ok: true });
@@ -311,6 +311,7 @@ app.post("/api/:action{/:pid}", async (req, res) => {
         );
         await run("update projects set updated=now() where id=$1", project);
       });
+      if (env.VERCEL) await worker(project);
       return res.json({ project });
     } else requireThat(false);
   }
@@ -370,23 +371,22 @@ app.get("/api/project/:id", async (req, res) => {
 });
 app.use((e, req, res, next) => {
   console.error(e.code || e.status || e.name);
-  res
-    .status(e.status || 400)
-    .json({
-      error: e.status
-        ? e.message
-        : e.code === "23505"
-          ? "Duplicate account or build already running"
-          : "Request failed",
-    });
+  res.status(e.status || 400).json({
+    error: e.status
+      ? e.message
+      : e.code === "23505"
+        ? "Duplicate account or build already running"
+        : "Request failed",
+  });
 });
-async function worker() {
+async function worker(project = null) {
   try {
     await q(
       "update jobs set status='Failed',error='Worker timeout',finished=now() where status='Building' and started<now()-interval '3 minutes'",
     );
     let [job] = await q(
-      "update jobs set status='Building',started=now() where id=(select id from jobs where status='Queued' order by created limit 1 for update skip locked) returning *",
+      "update jobs set status='Building',started=now() where id=(select id from jobs where status='Queued' and ($1::uuid is null or project=$1) order by created limit 1 for update skip locked) returning *",
+      project,
     );
     if (job)
       try {
@@ -425,8 +425,11 @@ async function worker() {
   } catch (e) {
     console.error(e.code || e.name);
   } finally {
-    setTimeout(worker, 600);
+    if (!env.VERCEL) setTimeout(worker, 600);
   }
 }
-worker();
-app.listen(env.PORT || 3000, "0.0.0.0", () => console.log("Factory ready"));
+export default app;
+if (!env.VERCEL) {
+  worker();
+  app.listen(env.PORT || 3000, "0.0.0.0", () => console.log("Factory ready"));
+}

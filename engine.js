@@ -1,6 +1,6 @@
 import { parse } from "acorn";
 import { parse as documentTree } from "parse5";
-import { q } from "./db.js";
+const q = async (...args) => (await import("./db.js")).q(...args);
 const env = process.env;
 export const esc = (s) =>
   s.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll('"', "&quot;");
@@ -225,10 +225,14 @@ export async function generate(j) {
   let { prompt: p, source: s, input } = j;
   if (input) return [input, "Saved source"];
   if (s && /^undo/i.test(p)) {
-    let [v] = await q(
-      "select source from versions join jobs using(id) where project=$1 order by created desc offset 1 limit 1",
-      j.project,
-    );
+    let [v] = j.browserOnly
+      ? j.previous
+        ? [{ source: j.previous }]
+        : []
+      : await q(
+          "select source from versions join jobs using(id) where project=$1 order by created desc offset 1 limit 1",
+          j.project,
+        );
     if (!v) throw Error("No earlier version");
     return [v.source, "Restored preceding version"];
   }
@@ -345,6 +349,10 @@ export async function generate(j) {
       model + " · generated revision",
     ];
   }
+  if (j.browserOnly && s)
+    throw Error(
+      "Local editing supports undo, theme colors, revenue charts and Google login. Use Code for other edits.",
+    );
   if (s)
     throw Error(
       "Custom revisions require a signed-in account and AI_KEY. Try “Change color to orange” or edit source.",
@@ -362,7 +370,7 @@ export async function generate(j) {
             : null;
   if (!kind)
     throw Error(
-      "Custom generation requires AI_KEY and sign-in. Local engines support shops, bookings, tasks, racing and slots.",
+      "Choose a supported project type or configure AI generation. Local engines support shops, bookings, tasks, racing and slots.",
     );
   let title = {
     slots: "Lucky Orchard",

@@ -43,7 +43,17 @@ import {
 import "@fontsource-variable/inter";
 import "./style.css";
 import { Wave, Art } from "./Art";
-const api = async (path, body) => {
+import { workspace, localRequest, download } from "./browser-store";
+let browserOnly = false;
+async function api(path, body) {
+  if (path === "state") {
+    const result = await request(path);
+    browserOnly = !!result.browserOnly;
+    return browserOnly ? workspace(result.brand) : result;
+  }
+  return browserOnly ? localRequest(path, body, request) : request(path, body);
+}
+const request = async (path, body) => {
   let r = await fetch(
     "/api/" + path,
     body
@@ -57,7 +67,8 @@ const api = async (path, body) => {
   let data = await r
     .json()
     .catch(() => ({ error: "Request unavailable. Try later." }));
-  if (!r.ok) throw Error(data.error);
+  if (!r.ok || data.error)
+    throw Error(data.error || "Service unavailable. Retry in a moment.");
   return data;
 };
 const starters = [
@@ -208,7 +219,19 @@ function App() {
       <X />
     </button>
   );
-  if (!u) return <div className="center">{note || "Opening workspace…"}</div>;
+  if (!u)
+    return (
+      <div className="center">
+        {error ? (
+          <div>
+            {error}
+            <button onClick={attempt(refresh)}>Retry</button>
+          </div>
+        ) : (
+          "Opening workspace…"
+        )}
+      </div>
+    );
   let home = page === "Home",
     studio = page === "Studio",
     viewer = u.role === "Viewer";
@@ -405,7 +428,7 @@ function App() {
           [House, "Home"],
           [Folder, "Projects"],
           [LayoutGrid, "Templates"],
-          [Users, "Team"],
+          ...(browserOnly ? [] : [[Users, "Team"]]),
           [ChartNoAxesColumn, "Usage"],
           ...(u.root ? [[Shield, "Admin"]] : []),
         ].map(([I, n]) => (
@@ -439,7 +462,7 @@ function App() {
           Settings
         </button>
         <hr />
-        <button onClick={() => nav("Account")}>
+        <button onClick={() => nav(browserOnly ? "Projects" : "Account")}>
           <span className="avatar">{username[0].toUpperCase()}</span>
           <span className="grow cut">
             {username}
@@ -455,16 +478,18 @@ function App() {
               <PanelLeft />
             </button>
           )}
-          <button onClick={() => nav("Team")}>
+          <button onClick={() => nav(browserOnly ? "Projects" : "Team")}>
             <Layers />
-            My workspace
+            {browserOnly ? "Saved in this browser" : "My workspace"}
           </button>
           <ChevronRight size={14} />
           <span className="cut">{project?.title || page}</span>
           <span className="grow" />
           <button className="meter" onClick={() => nav("Usage")}>
             <Zap size={15} />
-            {u.builds - d.stats.length} builds left
+            {browserOnly
+              ? d.stats.length + " builds"
+              : u.builds - d.stats.length + " builds left"}
           </button>
           <button
             title="Toggle theme"
@@ -482,7 +507,11 @@ function App() {
               <Wave />
               <div className="content">
                 <h1>What will you build today?</h1>
-                <p>Describe your idea and turn it into a working app.</p>
+                <p>
+                  {browserOnly
+                    ? "Build a shop, booking app, task list, racing game or virtual slots."
+                    : "Describe your idea and turn it into a working app."}
+                </p>
                 {composer}
                 <div className="chips">
                   {[
@@ -643,17 +672,29 @@ function App() {
                   Your browser may send audio to its speech service. Review text
                   before building.
                 </p>
-                <button onClick={() => nav("Account")}>
-                  Account settings <ChevronRight />
+                <button
+                  onClick={() => nav(browserOnly ? "Projects" : "Account")}
+                >
+                  {browserOnly ? "My projects" : "Account settings"}{" "}
+                  <ChevronRight />
                 </button>
               </>
             )}
             {page === "Usage" && (
               <>
                 <h3>
-                  {u.plan} · {d.stats.length} of {u.builds} monthly builds
+                  {browserOnly
+                    ? "Browser history"
+                    : u.plan +
+                      " · " +
+                      d.stats.length +
+                      " of " +
+                      u.builds +
+                      " monthly builds"}
                 </h3>
-                <progress value={d.stats.length} max={u.builds} />
+                {!browserOnly && (
+                  <progress value={d.stats.length} max={u.builds} />
+                )}
                 {d.plans.map(
                   (p) =>
                     p.purchasable &&
@@ -684,15 +725,16 @@ function App() {
                   Choose a template, review its prompt and press the arrow to
                   build. Open a project to edit, restore or export its source.
                 </p>
-                {form(
-                  "ticket",
-                  <textarea
-                    name="body"
-                    required
-                    placeholder="Describe your issue"
-                  />,
-                  "Open ticket",
-                )}
+                {!browserOnly &&
+                  form(
+                    "ticket",
+                    <textarea
+                      name="body"
+                      required
+                      placeholder="Describe your issue"
+                    />,
+                    "Open ticket",
+                  )}
                 {d.tickets.map((t) => (
                   <article key={t.id}>
                     {t.body}
@@ -832,12 +874,19 @@ function Studio({ rows, composer, build, pid, viewer, type, lang }) {
             </button>
           ))}
           <span className="grow" />
-          {v && (
-            <a href={"/api/project/" + pid + "?download=" + v.id}>
-              <Download />
-              Export
-            </a>
-          )}
+          {v &&
+            (browserOnly ? (
+              <button
+                onClick={() => download(v).catch((e) => alert(e.message))}
+              >
+                <Download /> Export
+              </button>
+            ) : (
+              <a href={"/api/project/" + pid + "?download=" + v.id}>
+                <Download />
+                Export
+              </a>
+            ))}
         </div>
         {tab === "History" ? (
           rows
