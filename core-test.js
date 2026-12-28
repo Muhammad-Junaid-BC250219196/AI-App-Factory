@@ -199,3 +199,42 @@ test("Deployment token is opt-in and locked to Vercel Gateway", async () => {
   assert.equal(providerConfig(e).key, "other");
   assert.equal(providerConfig(e).base, e.AI_URL);
 });
+
+test("Gemini uses native JSON requests, counts usage and redacts error text", async () => {
+  const { geminiRequest, geminiResult, geminiError } =
+    await import("./core/gemini.js");
+  const req = geminiRequest(
+    "gemini-3.1-flash-lite",
+    "private-fixture",
+    "build",
+    "task",
+    800,
+  );
+  assert.ok(
+    !req.url.includes("private-fixture") &&
+      !req.body.includes("private-fixture"),
+  );
+  assert.equal(
+    JSON.parse(req.body).generationConfig.responseMimeType,
+    "application/json",
+  );
+  const result = geminiResult({
+    candidates: [{ content: { parts: [{ text: "{}" }] } }],
+    usageMetadata: {
+      promptTokenCount: 5,
+      candidatesTokenCount: 7,
+      totalTokenCount: 12,
+    },
+  });
+  assert.equal(result.usage.total_tokens, 12);
+  assert.equal(result.choices[0].message.content, "{}");
+  assert.equal(
+    geminiError({
+      error: {
+        message: "private-fixture",
+        details: [{ reason: "SERVICE_DISABLED" }],
+      },
+    }),
+    "SERVICE_DISABLED",
+  );
+});

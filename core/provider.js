@@ -1,3 +1,4 @@
+import { geminiRequest, geminiResult, geminiError } from "./gemini.js";
 import { providerConfig } from "./credentials.js";
 const env = process.env;
 const chargeable = [
@@ -130,38 +131,53 @@ export async function modelPatch(j, doc, validate) {
         cost,
         retry = true;
       try {
+        const native =
+          endpoint.origin === "https://generativelanguage.googleapis.com"
+            ? geminiRequest(
+                name,
+                fallback ? env.AI_FALLBACK_KEY : config.key,
+                instruction,
+                payload,
+                max,
+              )
+            : null;
         const r = await fetch(
-          endpoint.href.replace(/\/$/, "") + "/chat/completions",
+          native?.url ?? endpoint.href.replace(/\/$/, "") + "/chat/completions",
           {
             method: "POST",
             redirect: "error",
             signal: AbortSignal.timeout(
               Math.min(deadline - Date.now(), env.VERCEL ? 23000 : 60000),
             ),
-            headers: {
+            headers: native?.headers ?? {
               Authorization:
                 "Bearer " + (fallback ? env.AI_FALLBACK_KEY : config.key),
               "Content-Type": "application/json",
             },
-            body: JSON.stringify({
-              model: name,
-              max_completion_tokens: max,
-              response_format: { type: "json_object" },
-              messages: [
-                { role: "system", content: instruction },
-                { role: "user", content: payload },
-              ],
-            }),
+            body:
+              native?.body ??
+              JSON.stringify({
+                model: name,
+                max_completion_tokens: max,
+                response_format: { type: "json_object" },
+                messages: [
+                  { role: "system", content: instruction },
+                  { role: "user", content: payload },
+                ],
+              }),
           },
         );
         if (!r.ok) {
           status = "Provider HTTP " + r.status;
+          if (native)
+            status += " · " + geminiError(await r.json().catch(() => null));
           retry = r.status === 429 || r.status === 408 || r.status >= 500;
           throw Error(status);
         }
         retry = false;
         status = "Invalid provider response";
-        const data = await r.json();
+        const raw = await r.json();
+        const data = native ? geminiResult(raw) : raw;
         const u = data.usage;
         if (
           u &&
