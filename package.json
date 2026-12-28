@@ -8,7 +8,8 @@
     "build": "vite build && node vendor.js && node policy.js",
     "start": "node server.js",
     "acceptance": "node acceptance.js",
-    "studio": "node studio-test.js"
+    "studio": "node studio-test.js",
+    "portable": "npm run build && node portable.js"
   },
   "keywords": [],
   "author": "",
