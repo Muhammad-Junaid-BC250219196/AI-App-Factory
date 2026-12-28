@@ -1,5 +1,7 @@
 # AI App Factory · engineering handoff
 
+[Phase 2 audit, activation and verification](PHASE2.md) supersedes earlier provider and database setup notes.
+
 [Portable single-file edition](PORTABLE.md) · Build with `npm run portable`.
 
 **Core engine v2** — Start with [the upgrade guide](CORE-RELEASE.md), [audit](CORE-AUDIT.md) and [acceptance report](acceptance-results.json). The instructions below document the original engine and remain relevant for legacy projects.

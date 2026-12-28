@@ -21,3 +21,17 @@ alter table jobs add column if not exists request_key uuid;
 create unique index if not exists job_nonce on jobs(uid,request_key) where request_key is not null;
 create table if not exists ai_settings(id integer primary key check(id=1),enabled boolean not null,standard text,advanced text,budget integer check(budget>0));
 insert into ai_settings(id,enabled) values(1,true) on conflict do nothing;
+alter table users add column if not exists recovery_hash text;
+alter table projects add column if not exists deleted_at timestamptz;
+create index if not exists workspace_members on members(uid,org);
+create index if not exists usage_job on usage(job);
+create index if not exists session_expiry on sessions(expires);
+create table if not exists model_calls(
+ job uuid references jobs not null, attempt integer not null, provider text not null,
+ model text not null, task text not null, status text not null,
+ input_tokens integer, output_tokens integer, total_tokens integer, usd numeric,
+ created timestamptz not null default now(), primary key(job,attempt));
+create table if not exists project_logs(
+ id bigserial primary key,job uuid not null references jobs, stage text not null,
+ message text not null, created timestamptz not null default now());
+create index if not exists logs_job on project_logs(job,created);

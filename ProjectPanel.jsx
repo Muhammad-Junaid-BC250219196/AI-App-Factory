@@ -181,7 +181,19 @@ export default function ProjectPanel({
                 {r.request} · {r.scope}
               </p>
             ))}
-            <b>Included in source · verify behavior</b>
+            {s.architecture && (
+              <details>
+                <summary>AI implementation plan</summary>
+                <pre style={{ whiteSpace: "pre-wrap" }}>
+                  {JSON.stringify(s.architecture, null, 2)}
+                </pre>
+              </details>
+            )}
+            <b>
+              {s.aiCustom
+                ? "Planned features · verify implementation"
+                : "Included in source · verify behavior"}
+            </b>
             <p>{s.features.join(" · ")}</p>
             <b>Partial or external</b>
             <p>

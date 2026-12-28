@@ -302,6 +302,43 @@ for (const [kind, prompt] of Object.entries(cases)) {
         { timeout: 18000 },
       );
       assert.ok((await speed()) > 0);
+      const forward = await speed();
+      await p.keyboard.up("w");
+      await p.keyboard.down("s");
+      await p.waitForFunction(
+        (n) => parseInt(document.querySelector("#speed b").textContent) < n,
+        forward,
+        { timeout: 18000 },
+      );
+      await p.keyboard.up("s");
+      pass("Braking reduces speed");
+      await click("Reset");
+      await p.keyboard.down("w");
+      await p.waitForFunction(
+        () =>
+          Math.hypot(
+            ...document
+              .querySelector("canvas")
+              .dataset.position.split(",")
+              .map(Number),
+          ) >= 87.999,
+        null,
+        { timeout: 65000 },
+      );
+      await p.waitForTimeout(500);
+      assert.ok(
+        await p
+          .locator("canvas")
+          .evaluate(
+            (c) =>
+              Math.hypot(...c.dataset.position.split(",").map(Number)) <=
+              88.001,
+          ),
+      );
+      pass("Outer fence collision constrains vehicle position");
+      await p.keyboard.up("w");
+      await click("Reset");
+      await p.keyboard.down("w");
       await p.keyboard.down("a");
       await p.keyboard.down("Space");
       await p.waitForFunction(

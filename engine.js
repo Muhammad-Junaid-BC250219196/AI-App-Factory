@@ -242,6 +242,14 @@ export async function generate(j) {
     if (!v) throw Error("No earlier version");
     return [v.source, "Restored preceding version"];
   }
+  if (s && j.use_ai && j.email && env.AI_KEY) {
+    const { modelPatch } = await import("./core/provider.js");
+    const { html } = await modelPatch(j, {
+      spec: { complexity: p.length > 400 ? "advanced" : "simple" },
+      legacy: true,
+    });
+    return [html, "AI revision · standalone HTML"];
+  }
   let color = p.match(
     /#[a-f0-9]{6}|\b(orange|blue|green|purple|red|pink|teal|black)\b/i,
   )?.[0];
@@ -285,74 +293,6 @@ export async function generate(j) {
         (m) => m + '<a href="/auth/google">Sign in with Google</a>',
       ),
       "Google sign-in routes added to export. Configure credentials and HTTPS before testing.",
-    ];
-  }
-  if (env.AI_KEY && j.email && j.use_ai) {
-    if ((s?.length || 0) + p.length > Number(env.AI_CHAR_LIMIT || 60000))
-      throw Error(
-        "Context budget exceeded. Shorten the request or edit manually.",
-      );
-    const model =
-      (p.length > 400 && env.AI_ADVANCED) || env.AI_MODEL || "gpt-4.1-mini";
-    if (env.AI_URL && !env.AI_URL.startsWith("https://"))
-      throw Error("Provider must use HTTPS");
-    let r = await fetch(
-      (env.AI_URL || "https://api.openai.com/v1") + "/chat/completions",
-      {
-        method: "POST",
-        headers: {
-          Authorization: "Bearer " + env.AI_KEY,
-          "Content-Type": "application/json",
-        },
-        signal: AbortSignal.timeout(env.VERCEL ? 45000 : 90000),
-        body: JSON.stringify({
-          model,
-          max_completion_tokens: 8000,
-          messages: [
-            {
-              role: "system",
-              content:
-                "Build or revise a responsive standalone HTML app. Return raw HTML including title, inline CSS and JS only. No network, external scripts, secrets, real money gaming or fake integrations. Use --accent. Preserve existing functions.",
-            },
-            {
-              role: "user",
-              content: JSON.stringify({
-                target: j.target,
-                source: s,
-                request: p,
-              }),
-            },
-          ],
-        }),
-      },
-    );
-    if (!r.ok) throw Error("AI provider HTTP " + r.status);
-    let data = await r.json();
-    let rates = JSON.parse(env.AI_RATES || "{}")[model],
-      usage = data.usage || {};
-    if (
-      rates &&
-      usage.prompt_tokens != null &&
-      usage.completion_tokens != null
-    ) {
-      let cache = usage.prompt_tokens_details?.cached_tokens || 0;
-      usage.estimated_usd =
-        ((usage.prompt_tokens - cache) * rates.input +
-          cache * (rates.cached ?? rates.input) +
-          usage.completion_tokens * rates.output) /
-        1e6;
-    }
-    await q(
-      "insert into usage(job,model,tokens) values($1,$2,$3)",
-      j.id,
-      model,
-      JSON.stringify(usage),
-    );
-    return [
-      data.choices[0].message.content
-        .replace(/^\x60\x60\x60html|\x60\x60\x60$/gi, "")
-        .trim(),
-      model + " · generated revision",
     ];
   }
   if (j.browserOnly && s)

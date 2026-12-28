@@ -60,11 +60,11 @@ function frontend(s, f) {
   f["src/style.css"] =
     read("apps/base.css") +
     "\n" +
-    (s.kind === "custom" ? "" : read("apps/" + s.kind + ".css")) +
+    (s.aiCustom || s.kind === "custom" ? "" : read("apps/" + s.kind + ".css")) +
     (s.accent ? "\n:root{--accent:" + s.accent + "}" : "");
   f["src/base.js"] = trusted[0];
   f["src/app.js"] =
-    s.kind === "custom"
+    s.aiCustom || s.kind === "custom"
       ? "// model must implement"
       : read("apps/" + s.kind + ".js");
 }
@@ -273,7 +273,9 @@ function taskGraph(s, f) {
       () =>
         (f["migration.sql"] =
           read("server/base.sql") +
-          (s.kind === "custom" ? "" : read("server/" + s.kind + ".sql"))),
+          (s.aiCustom || s.kind === "custom"
+            ? ""
+            : read("server/" + s.kind + ".sql"))),
     );
     stage(
       "Backend",
@@ -285,7 +287,7 @@ function taskGraph(s, f) {
       ["Backend", "Frontend"],
       () =>
         (f["routes.js"] =
-          s.kind === "custom"
+          s.aiCustom || s.kind === "custom"
             ? "// export function routes({app,db,auth,owner,str,valid})"
             : read("server/" + s.kind + ".js")),
     );
@@ -306,8 +308,21 @@ export async function pipeline(j) {
         s.unsupported.join(", ") +
         ". Use the Node/SQLite web stack, Capacitor or Three.js circuit adapter instead.",
     );
-  if (s.kind === "custom" && !(j.use_ai && j.email && process.env.AI_KEY))
+  if (
+    !doc &&
+    s.kind === "custom" &&
+    !(j.use_ai && j.email && process.env.AI_KEY)
+  )
     return;
+  const ai = j.use_ai && j.email && process.env.AI_KEY;
+  if (!doc && ai && !["racing", "mobile"].includes(s.kind)) {
+    s.aiCustom = true;
+    if (s.kind !== "business") s.kind = "custom";
+    s.features = [];
+    s.design = "Custom design pending architecture";
+    s.name = s.name === domains[s.category]?.name ? "Custom workspace" : s.name;
+    s.authentication = "Scrypt + expiring sessions";
+  }
   let summary,
     changed = [];
   if (!doc) {
@@ -327,7 +342,9 @@ export async function pipeline(j) {
     const color = p.match(
       /#[0-9a-f]{6}|\b(?:teal|orange|blue|green|pink|purple|red|black)\b/i,
     )?.[0];
-    if (color && /theme|accent|color|rang/i.test(p)) {
+    if (ai) {
+      /* Route the complete instruction to the model. */
+    } else if (color && /theme|accent|color|rang/i.test(p)) {
       doc.files["src/style.css"] += "\n:root{--accent:" + color + "}";
       changed = ["src/style.css"];
       summary = "Applied " + color + " accent";
@@ -346,10 +363,11 @@ export async function pipeline(j) {
       );
   }
   if (j.use_ai && j.email && process.env.AI_KEY && !changed.length) {
-    const patch = await modelPatch(j, doc, validate);
+    const { files: patch, explanation } = await modelPatch(j, doc, validate);
+    if (explanation) return [j.source, explanation];
     if (
       !j.source &&
-      s.kind === "custom" &&
+      s.aiCustom &&
       (!patch["src/app.js"] || !patch["routes.js"] || !patch["migration.sql"])
     )
       throw Error(

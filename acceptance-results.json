@@ -90,6 +90,8 @@
       "Installed dependencies",
       "Compiled",
       "Started exported runtime",
+      "Braking reduces speed",
+      "Outer fence collision constrains vehicle position",
       "WebGL context, forward and reverse speed, camera changes, steering and drift inputs",
       "375px viewport width"
     ],

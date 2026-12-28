@@ -99,7 +99,7 @@ app.use(
       req.u = u;
     } else
       requireThat(
-        ["/guest", "/login", "/state"].includes(req.path),
+        ["/guest", "/login", "/state", "/recover"].includes(req.path),
         "Please sign in",
         401,
       );
@@ -127,7 +127,7 @@ async function session(req, res, uid, org) {
     .json({ ok: true });
 }
 app.use(
-  ["/api/login", "/api/register"],
+  ["/api/login", "/api/register", "/api/recover"],
   rateLimit({ windowMs: 60000, limit: 10 }),
 );
 app.post(
@@ -153,6 +153,26 @@ app.post("/api/:action{/:pid}", async (req, res) => {
       .toLowerCase()
       .trim(),
     password = String(b.password || "");
+  if (a === "recover") {
+    requireThat(
+      password.length >= 10 && /^[0-9a-f]{64}$/.test(b.code),
+      "Invalid recovery request",
+      400,
+    );
+    const salt = id(),
+      secret = salt + ":" + (await derive(password, salt)).toString("hex");
+    await tx(async (run) => {
+      const [user] = await run(
+        "update users set password=$1,recovery_hash=null where email=$2 and recovery_hash=$3 and not disabled returning id",
+        secret,
+        email,
+        hash(b.code),
+      );
+      requireThat(user, "Invalid recovery code");
+      await run("delete from sessions where uid=$1", user.id);
+    });
+    return res.json({ ok: true });
+  }
   if (["login", "register"].includes(a)) {
     requireThat(
       /^\S+@\S+\.\S+$/.test(email) && password.length >= 10,
@@ -191,6 +211,27 @@ app.post("/api/:action{/:pid}", async (req, res) => {
     org,
     a.slice(0, 40),
   );
+  if (a === "recovery") {
+    requireThat(u.email);
+    const [user] = await q("select password from users where id=$1", uid);
+    const [salt, key] = user.password.split(":");
+    requireThat(
+      timingSafeEqual(await derive(password, salt), Buffer.from(key, "hex")),
+      "Incorrect password",
+    );
+    const code = randomBytes(32).toString("hex");
+    requireThat(
+      (
+        await q(
+          "update users set recovery_hash=$1 where id=$2 and password=$3 returning id",
+          hash(code),
+          uid,
+          user.password,
+        )
+      ).length,
+    );
+    return res.json({ code });
+  }
   if (a === "logout") await q("delete from sessions where hash=$1", req.key);
   else if (a === "switch") {
     requireThat(
@@ -290,9 +331,76 @@ app.post("/api/:action{/:pid}", async (req, res) => {
     let project = pid || id();
     if (pid)
       requireThat(
-        (await q("select 1 from projects where id=$1 and org=$2", pid, org))
-          .length,
+        (
+          await q(
+            "select 1 from projects where id=$1 and org=$2 and deleted_at is null",
+            pid,
+            org,
+          )
+        ).length,
       );
+    if (pid && ["rename", "duplicate", "delete"].includes(a)) {
+      const title = String(b.title || "").trim();
+      if (a === "rename") {
+        requireThat(
+          title && title.length <= 100,
+          "Enter a title of up to 100 characters",
+          400,
+        );
+        await q(
+          "update projects set title=$1,updated=now() where id=$2 and org=$3",
+          title,
+          pid,
+          org,
+        );
+      } else if (a === "delete") {
+        requireThat(owner);
+        await q(
+          "update projects set deleted_at=now() where id=$1 and org=$2",
+          pid,
+          org,
+        );
+      } else {
+        const copy = id(),
+          version = id();
+        await tx(async (run) => {
+          await run("select id from orgs where id=$1 for update", org);
+          const [count] = await run(
+            "select count(*)::int n from jobs join projects p on p.id=project where p.org=$1 and created>=date_trunc('month',now())",
+            org,
+          );
+          requireThat(count.n < u.builds, "Monthly build limit reached", 429);
+          const [v] = await run(
+            "select title,target,source,summary,report from projects p join jobs j on j.project=p.id join versions v on v.id=j.id where p.id=$1 and p.org=$2 and deleted_at is null order by j.created desc limit 1",
+            pid,
+            org,
+          );
+          requireThat(v, "Save a version first", 400);
+          await run(
+            "insert into projects(id,org,title,target) values($1,$2,$3,$4)",
+            copy,
+            org,
+            "Copy of " + v.title,
+            v.target,
+          );
+          await run(
+            "insert into jobs(id,project,uid,prompt,status,finished) values($1,$2,$3,'Duplicate project','Checked',now())",
+            version,
+            copy,
+            uid,
+          );
+          await run(
+            "insert into versions values($1,$2,$3,$4)",
+            version,
+            v.source,
+            v.summary,
+            v.report,
+          );
+        });
+        return res.json({ project: copy });
+      }
+      return res.json({ ok: true });
+    }
     if (a === "cancel")
       await q(
         "update jobs set status='Cancelled',finished=now() where project=$1 and status in ('Queued','Building')",
@@ -384,7 +492,7 @@ app.get("/api/state", async (req, res) => {
         )
       : null,
     projects: await q(
-      "select * from projects where org=$1 order by updated desc",
+      "select * from projects where org=$1 and deleted_at is null order by updated desc",
       o,
     ),
     members: await q(
@@ -408,6 +516,17 @@ app.get("/api/state", async (req, res) => {
             ...settings,
             budget: settings.budget || Number(env.AI_MONTHLY_TOKENS || 200000),
             providerConfigured: !!env.AI_KEY,
+            database: env.DATABASE_URL
+              ? "PostgreSQL connected"
+              : "Embedded database",
+            fallback:
+              env.AI_FALLBACK_KEY && env.AI_FALLBACK_URL
+                ? env.AI_FALLBACK_MODEL || "default"
+                : "off",
+            costCap: env.AI_MONTHLY_USD || "unset",
+            errors: await q(
+              "select status,task,created from model_calls where status not in ('OK','Pending') order by created desc limit 10",
+            ),
           },
           totals: await q(
             "select model,count(*)::int tasks,coalesce(sum((tokens->>'total_tokens')::bigint),0)::text tokens,sum((tokens->>'estimated_usd')::numeric)::text estimate from usage group by model",
@@ -422,7 +541,7 @@ app.get("/api/state", async (req, res) => {
 });
 app.get("/api/project/:id", async (req, res) => {
   let rows = await q(
-    "select j.id,j.project,prompt,status,error,j.created,source,summary,report,target,model,tokens from projects p join jobs j on j.project=p.id left join versions v on v.id=j.id left join usage on job=j.id where p.id=$1 and org=$2 order by j.created",
+    "select j.id,j.project,prompt,status,error,j.created,source,summary,report,target,model,tokens,(select json_agg(l order by l.created) from project_logs l where l.job=j.id) logs from projects p join jobs j on j.project=p.id left join versions v on v.id=j.id left join usage on job=j.id where p.id=$1 and org=$2 and p.deleted_at is null order by j.created",
     req.params.id,
     req.u.org,
   );
@@ -456,13 +575,23 @@ async function worker(project = null) {
     if (job)
       try {
         let [ctx] = await q(
-          "select target,email,(select source from versions v join jobs j using(id) where project=p.id order by j.created desc limit 1) source from projects p join members m on m.org=p.org join users u on u.id=m.uid where p.id=$1 and m.uid=$2 and not disabled and role<>'Viewer'",
+          "select target,email,(select source from versions v join jobs j using(id) where project=p.id order by j.created desc limit 1) source from projects p join members m on m.org=p.org join users u on u.id=m.uid where p.id=$1 and p.deleted_at is null and m.uid=$2 and not disabled and role<>'Viewer'",
           job.project,
           job.uid,
         );
         if (!ctx) throw Error("Permission revoked");
+        await q(
+          "insert into project_logs(job,stage,message) values($1,'generation', $2)",
+          job.id,
+          job.use_ai ? "AI requested" : "Local",
+        );
         let [source, summary] = await generate({ ...job, ...ctx }),
           report = check(source);
+        await q(
+          "insert into project_logs(job,stage,message) values($1,'validation',$2)",
+          job.id,
+          String(report).slice(0, 500),
+        );
         await tx(async (run) => {
           if (
             (

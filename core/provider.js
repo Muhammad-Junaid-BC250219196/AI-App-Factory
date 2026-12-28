@@ -11,10 +11,24 @@ const chargeable = [
 export function selectFiles(j, doc) {
   const available = chargeable.filter((p) => Object.hasOwn(doc.files, p));
   if (!j.source) return available;
+  if (
+    /^explain\b/i.test(j.prompt) &&
+    !available.some((p) => j.prompt.includes(p))
+  )
+    return available;
   const selected = new Set(available.filter((x) => j.prompt.includes(x)));
   if (!selected.size) {
     if (/style|color|spacing|font|theme|layout|design/i.test(j.prompt))
       selected.add("src/style.css");
+    if (
+      /page|navigation|screen|component|layout|dashboard|feature/i.test(
+        j.prompt,
+      )
+    ) {
+      selected.add("src/index.html");
+      selected.add("src/style.css");
+      selected.add("src/app.js");
+    }
     if (/api|backend|payment|login|database|model|auth/i.test(j.prompt)) {
       selected.add("routes.js");
       selected.add("src/app.js");
@@ -38,147 +52,333 @@ export async function modelPatch(j, doc, validate) {
     settings.standard ||
     env.AI_MODEL ||
     "gpt-4.1-mini";
-  const rates = JSON.parse(env.AI_RATES || "{}")[model];
-  const selected = selectFiles(j, doc);
-  let files = Object.fromEntries(selected.map((p) => [p, doc.files[p]]));
-  const instruction =
-    'Implement the requested changes in a real project. Return JSON {"files":{"path":"full replacement source"}} for changed files only. Preserve APIs, all unrelated features, navigation and accessibility. Browser scripts are classic scripts. Do not add imports to browser scripts, remote code, credentials, simulated provider responses, or new dependencies. Use server environment variables for secrets. No real-money wagering. For new custom apps implement src/app.js, routes.js (export function routes({app,db,auth,owner,str,valid})), and migration.sql with real tables. Use Express 5 and node:sqlite DatabaseSync. Use the shared start and api client helpers. If unsupported return {"error":"reason"}.';
-  const support = doc.files["src/base.js"].slice(0, 5500);
-  let task = {
-    request: j.prompt,
-    spec: doc.spec,
-    inventory: Object.keys(doc.files),
-    memory: doc.changes,
-    sharedClient: support,
-    files,
-  };
-  const limit = Number(env.AI_CHAR_LIMIT || 60000);
+  const pricing = JSON.parse(env.AI_RATES || "{}");
+  const deadline = Date.now() + (env.VERCEL ? 47000 : 125000);
+  let attempt = 0,
+    fallback = false;
+  async function ask(task, instruction, stage, max) {
+    const payload = JSON.stringify(task);
+    if (payload.length > Number(env.AI_CHAR_LIMIT || 60000))
+      throw Error("Context budget exceeded. Select fewer files.");
+    for (;;) {
+      const n = attempt++;
+      const endpoint = fallback ? new URL(env.AI_FALLBACK_URL) : url;
+      if (
+        endpoint.protocol !== "https:" ||
+        endpoint.username ||
+        endpoint.password ||
+        endpoint.search ||
+        endpoint.hash
+      )
+        throw Error("Unsafe provider URL");
+      const name = fallback ? env.AI_FALLBACK_MODEL || model : model;
+      const rates = pricing[name],
+        cap = Number(settings.budget || env.AI_MONTHLY_TOKENS || 200000);
+      const reserve = Buffer.byteLength(instruction + payload) + max + 128;
+      const usd = rates
+        ? ((reserve - max) * rates.input) / 1e6 + (max * rates.output) / 1e6
+        : null;
+      if (
+        rates &&
+        ![rates.input, rates.output, rates.cached ?? 0].every(
+          (x) => Number.isFinite(x) && x >= 0,
+        )
+      )
+        throw Error("Invalid AI rates");
+      if (Date.now() > deadline - 1500)
+        throw Error("Generation deadline reached");
+      await tx(async (run) => {
+        await run("select id from users where id=$1 for update", j.uid);
+        const [r] = await run(
+          "select coalesce(sum(tokens),0) n from ai_budget where uid=$1 and created>=date_trunc('month',now())",
+          j.uid,
+        );
+        if (!Number.isSafeInteger(cap) || Number(r.n) + reserve > cap)
+          throw Error("Per-user model budget exceeded");
+        if (env.AI_MONTHLY_USD) {
+          const [cost] = await run(
+            "select coalesce(sum(usd),0) spent,count(*) filter(where usd is null) unknown from model_calls c join jobs j on j.id=c.job where j.uid=$1 and c.created>=date_trunc('month',now())",
+            j.uid,
+          );
+          if (
+            usd == null ||
+            Number(cost.unknown) ||
+            !(Number(cost.spent) + usd <= Number(env.AI_MONTHLY_USD))
+          )
+            throw Error("Cost limit exceeded or rates unavailable");
+        }
+        await run(
+          "insert into ai_budget(job,uid,attempt,tokens) values($1,$2,$3,$4)",
+          j.id,
+          j.uid,
+          n,
+          reserve,
+        );
+        await run(
+          "insert into model_calls(job,attempt,provider,model,task,status,usd) values($1,$2,$3,$4,$5,'Pending',$6)",
+          j.id,
+          n,
+          endpoint.hostname,
+          name,
+          stage,
+          usd,
+        );
+      });
+      let status = "Provider unavailable",
+        usage,
+        cost,
+        retry = true;
+      try {
+        const r = await fetch(
+          endpoint.href.replace(/\/$/, "") + "/chat/completions",
+          {
+            method: "POST",
+            redirect: "error",
+            signal: AbortSignal.timeout(
+              Math.min(deadline - Date.now(), env.VERCEL ? 23000 : 60000),
+            ),
+            headers: {
+              Authorization:
+                "Bearer " + (fallback ? env.AI_FALLBACK_KEY : env.AI_KEY),
+              "Content-Type": "application/json",
+            },
+            body: JSON.stringify({
+              model: name,
+              max_completion_tokens: max,
+              response_format: { type: "json_object" },
+              messages: [
+                { role: "system", content: instruction },
+                { role: "user", content: payload },
+              ],
+            }),
+          },
+        );
+        if (!r.ok) {
+          status = "Provider HTTP " + r.status;
+          retry = r.status === 429 || r.status === 408 || r.status >= 500;
+          throw Error(status);
+        }
+        retry = false;
+        status = "Invalid provider response";
+        const data = await r.json();
+        const u = data.usage;
+        if (
+          u &&
+          ["prompt_tokens", "completion_tokens", "total_tokens"].every(
+            (k) => Number.isSafeInteger(u[k]) && u[k] >= 0,
+          )
+        ) {
+          usage = u;
+          const cache = Math.min(
+            u.prompt_tokens,
+            Math.max(0, Number(u.prompt_tokens_details?.cached_tokens) || 0),
+          );
+          if (rates)
+            cost =
+              ((u.prompt_tokens - cache) * rates.input +
+                cache * (rates.cached ?? rates.input) +
+                u.completion_tokens * rates.output) /
+              1e6;
+        }
+        const content = data.choices[0].message.content;
+        if (
+          [env.AI_KEY, env.AI_FALLBACK_KEY, env.DATABASE_URL].some(
+            (value) => value && content.includes(value),
+          )
+        )
+          throw Error("Invalid provider response");
+        const result = JSON.parse(content);
+        if (!result || result.error) {
+          status = "Provider could not implement this request";
+          throw Error(status);
+        }
+        status = "OK";
+        return result;
+      } catch (e) {
+        if (e.name === "TimeoutError") status = "Provider timeout";
+        if (!retry || fallback || !env.AI_FALLBACK_KEY || !env.AI_FALLBACK_URL)
+          throw Error(status);
+        fallback = true;
+      } finally {
+        await tx(async (run) => {
+          if (usage)
+            await run(
+              "update ai_budget set tokens=$1 where job=$2 and attempt=$3",
+              usage.total_tokens,
+              j.id,
+              n,
+            );
+          await run(
+            "update model_calls set status=$1,input_tokens=$2,output_tokens=$3,total_tokens=$4,usd=coalesce($5,usd) where job=$6 and attempt=$7",
+            status,
+            usage?.prompt_tokens,
+            usage?.completion_tokens,
+            usage?.total_tokens,
+            cost,
+            j.id,
+            n,
+          );
+          const calls = await run(
+            "select provider,model,task,status,input_tokens,output_tokens,total_tokens,usd from model_calls where job=$1 order by attempt",
+            j.id,
+          );
+          const sum = (k) => calls.reduce((a, c) => a + Number(c[k] || 0), 0);
+          const record = JSON.stringify({
+            uid: j.uid,
+            project: j.project,
+            provider: endpoint.hostname,
+            calls: calls.length,
+            requests: calls,
+            prompt_tokens: sum("input_tokens"),
+            completion_tokens: sum("output_tokens"),
+            total_tokens: sum("total_tokens"),
+            estimated_usd: calls.every(
+              (c) => c.total_tokens != null && c.usd != null,
+            )
+              ? sum("usd")
+              : null,
+          });
+          if (!n)
+            await run(
+              "insert into usage(job,model,tokens) values($1,$2,$3)",
+              j.id,
+              name,
+              record,
+            );
+          else
+            await run(
+              "update usage set tokens=$1,model=$2 where job=$3",
+              record,
+              name,
+              j.id,
+            );
+        });
+      }
+    }
+  }
   const max = Number(env.AI_OUTPUT_LIMIT || 6000);
   if (!Number.isSafeInteger(max) || max < 100 || max > 16000)
     throw Error("Invalid model token limit");
-  let log = {
-    provider: url.hostname,
-    uid: j.uid,
-    project: j.project,
-    task: j.source ? "revision" : "generation",
-    calls: 0,
-    prompt_tokens: 0,
-    completion_tokens: 0,
-    total_tokens: 0,
-    cached: 0,
+  if (doc.legacy) {
+    const result = await ask(
+      { request: j.prompt, source: j.source },
+      'Revise this standalone app preserving unrelated behavior. Return JSON {"html":"complete HTML with title, inline CSS and JS"}. No network calls, external scripts, credentials or real money wagering.',
+      "legacy revision",
+      max,
+    );
+    if (typeof result.html !== "string" || !result.html.trim())
+      throw Error("No HTML returned");
+    return { html: result.html };
+  }
+  const fresh = !j.source && doc.spec.aiCustom;
+  const all = selectFiles(j, doc);
+  const shared = {
+    client: doc.files["src/base.js"],
+    server: doc.files["server.js"],
+    schema: doc.files["migration.sql"],
   };
-  for (let attempt = 0; attempt < 2; attempt++) {
-    const payload = JSON.stringify(task);
-    if (payload.length > limit)
-      throw Error("Context budget exceeded. Select fewer files.");
-    const cap = Number(settings.budget || env.AI_MONTHLY_TOKENS || 200000);
-    const reserve = Buffer.byteLength(instruction + payload) + max + 128;
-    await tx(async (run) => {
-      await run("select id from users where id=$1 for update", j.uid);
-      const [r] = await run(
-        "select coalesce(sum(tokens),0)::int n from ai_budget where uid=$1 and created>=date_trunc('month',now())",
-        j.uid,
-      );
-      if (!Number.isSafeInteger(cap) || Number(r.n) + reserve > cap)
-        throw Error("Per-user model budget exceeded");
-      await run(
-        "insert into ai_budget(job,uid,attempt,tokens) values($1,$2,$3,$4)",
-        j.id,
-        j.uid,
-        attempt,
-        reserve,
-      );
-    });
-    log.calls++;
-    let result;
-    try {
-      const response = await fetch(
-        url.href.replace(/\/$/, "") + "/chat/completions",
-        {
-          method: "POST",
-          redirect: "error",
-          headers: {
-            Authorization: "Bearer " + env.AI_KEY,
-            "Content-Type": "application/json",
-          },
-          signal: AbortSignal.timeout(env.VERCEL ? 21000 : 60000),
-          body: JSON.stringify({
-            model,
-            max_completion_tokens: max,
-            response_format: { type: "json_object" },
-            messages: [
-              { role: "system", content: instruction },
-              { role: "user", content: payload },
-            ],
-          }),
-        },
-      );
-      if (!response.ok) throw Error("Provider HTTP " + response.status);
-      result = await response.json();
-      let u = result.usage;
-      if (u && Number.isSafeInteger(u.total_tokens)) {
-        await q(
-          "update ai_budget set tokens=$1 where job=$2 and attempt=$3",
-          u.total_tokens,
-          j.id,
-          attempt,
-        );
-        for (const k of ["prompt_tokens", "completion_tokens", "total_tokens"])
-          log[k] += u[k] || 0;
-        log.cached += u.prompt_tokens_details?.cached_tokens || 0;
-        if (rates)
-          log.estimated_usd =
-            ((log.prompt_tokens - log.cached) * rates.input +
-              log.cached * (rates.cached ?? rates.input) +
-              log.completion_tokens * rates.output) /
-            1e6;
-      } else log.incomplete = true;
-    } catch (e) {
-      log.failed = true;
-      throw e;
-    } finally {
-      if (attempt === 0)
-        await q(
-          "insert into usage(job,model,tokens) values($1,$2,$3)",
-          j.id,
-          model,
-          JSON.stringify(log),
-        );
-      else
-        await q(
-          "update usage set tokens=$1 where job=$2",
-          JSON.stringify(log),
-          j.id,
-        );
-    }
-    const output = JSON.parse(result.choices[0].message.content);
-    if (output.error) throw Error(String(output.error).slice(0, 160));
-    const patch = output.files;
+  const context = {
+    request: j.prompt,
+    spec: doc.spec,
+    memory: doc.changes,
+    inventory: Object.keys(doc.files),
+  };
+  if (fresh) {
+    const architecture = await ask(
+      context,
+      'Plan this specific app on the specified stack. Return JSON {"features":["..."],"design":"...","api":["method, path, request and response"],"entities":["..."],"tests":["..."]}. Include constraints and user workflows. No implementation code.',
+      "architecture",
+      1400,
+    );
     if (
-      !patch ||
-      !Object.keys(patch).length ||
-      Object.keys(patch).some(
-        (path) =>
-          !Object.hasOwn(task.files, path) || typeof patch[path] !== "string",
-      )
+      !Array.isArray(architecture.features) ||
+      !architecture.features.length ||
+      !architecture.features.every((f) => typeof f === "string") ||
+      typeof architecture.design !== "string"
     )
-      throw Error("Change outside selected files");
-    Object.assign(files, patch);
-    try {
-      validate({ ...doc, files: { ...doc.files, ...files } });
-      return Object.fromEntries(
-        Object.entries(files).filter(([p, v]) => doc.files[p] !== v),
+      throw Error("Invalid architecture response");
+    Object.assign(doc.spec, {
+      architecture,
+      features: architecture.features,
+      design: architecture.design,
+    });
+  }
+  const explain = j.source && /^explain\b/i.test(j.prompt);
+  const groups = fresh
+    ? [["migration.sql", "routes.js"], all.filter((p) => p.startsWith("src/"))]
+    : [all];
+  const changes = {};
+  for (const paths of groups) {
+    const files = Object.fromEntries(paths.map((p) => [p, doc.files[p]]));
+    let task = { ...context, shared, files, implemented: changes };
+    if (explain) {
+      const reply = await ask(
+        task,
+        'Explain the relevant project code in plain language. Return JSON {"explanation":"..."} only.',
+        "explain",
+        1200,
       );
-    } catch (e) {
-      const failed = Object.keys(patch).find((p) =>
-        e.message.startsWith(p + ":"),
+      if (typeof reply.explanation !== "string")
+        throw Error("Explanation unavailable");
+      return { explanation: reply.explanation.slice(0, 4500) };
+    }
+    const instruction =
+      'Return JSON {"files":{"path":"complete file content"}}. Only change paths in files, never implemented or shared. Preserve unrelated features and existing APIs. Use the shared Node 24 Express 5 SQLite runtime and existing auth, retain all base SQL. Export function routes({app,db,auth,owner,str,valid}) from routes.js. Use idempotent SQL. Browser code must use existing base.js helpers as classic scripts with start, preserve HTML structure, config, main, nav, output and external script tags. Implement real behavior, responsive accessible UI and input validation. No secrets, remote scripts, placeholders, simulated APIs, new dependencies or wagering. For new projects implement every supplied file. For unsupported requests return {"error":"unsupported"}.';
+    for (let i = 0; i < 2; i++) {
+      const output = await ask(
+        task,
+        instruction,
+        i
+          ? "repair"
+          : fresh
+            ? paths.includes("routes.js")
+              ? "backend"
+              : "frontend"
+            : "revision",
+        max,
       );
-      if (!failed || attempt) throw e;
-      task = {
-        request: "Repair the reported syntax error without unrelated edits",
-        error: e.message,
-        files: { [failed]: patch[failed] },
-      };
+      const patch = output.files;
+      if (
+        !patch ||
+        !Object.keys(patch).length ||
+        Object.keys(patch).some(
+          (p) => !Object.hasOwn(task.files, p) || typeof patch[p] !== "string",
+        )
+      )
+        throw Error("Change outside selected files");
+      Object.assign(changes, patch);
+      try {
+        const combined = { ...doc.files, ...changes };
+        if (
+          fresh &&
+          !combined["migration.sql"].includes(
+            "CREATE TABLE IF NOT EXISTS users",
+          )
+        )
+          throw Error("migration.sql: preserve base tables");
+        if (
+          fresh &&
+          !/^[ \t]*export\s+function\s+routes\s*\(/m.test(combined["routes.js"])
+        )
+          throw Error("routes.js: missing routes implementation");
+        validate({ ...doc, files: combined });
+        break;
+      } catch (e) {
+        const failed = Object.keys(patch).find((p) =>
+          e.message.startsWith(p + ":"),
+        );
+        if (i || !failed) throw e;
+        task = {
+          request: "Repair only this validation failure",
+          error: e.message,
+          files: { [failed]: patch[failed] },
+        };
+      }
     }
   }
+  return {
+    files: Object.fromEntries(
+      Object.entries(changes).filter(([p, v]) => doc.files[p] !== v),
+    ),
+  };
 }

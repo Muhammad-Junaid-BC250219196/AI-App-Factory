@@ -61,7 +61,39 @@ guest.post("/api/export", (req, res) => {
 });
 let server;
 export default async function handler(req, res) {
+  if (req.url.split("?")[0] === "/api/health") {
+    res.setHeader("Cache-Control", "no-store");
+    if (!process.env.DATABASE_URL)
+      return res
+        .status(200)
+        .json({ storage: "browser", ai: "disabled", ready: false });
+    try {
+      const { q } = await import("../db.js");
+      const [settings] = await q("select enabled from ai_settings where id=1");
+      await q("select status from model_calls limit 0");
+      return res
+        .status(200)
+        .json({
+          storage: "postgres",
+          ai:
+            settings.enabled && process.env.AI_KEY
+              ? "configured-unverified"
+              : "disabled",
+        });
+    } catch {
+      return res.status(503).json({ storage: "unavailable" });
+    }
+  }
   if (!process.env.DATABASE_URL) return guest(req, res);
   server ??= import("../server.js");
-  return (await server).default(req, res);
+  try {
+    return (await server).default(req, res);
+  } catch {
+    console.error("Database initialization failed");
+    return res
+      .status(503)
+      .json({
+        error: "Cloud workspace unavailable. Check database configuration.",
+      });
+  }
 }

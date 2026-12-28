@@ -212,6 +212,15 @@ function App() {
   }
   async function action(a, b) {
     let r = await api(a, b);
+    if (r.code)
+      window.prompt(
+        "Save this one-time recovery code in your password manager. Older codes are now invalid.",
+        r.code,
+      );
+    if (a === "recover") {
+      sign(true);
+      window.alert("Password changed. Sign in with your new password.");
+    }
     if (r.url) location.assign(r.url);
     await refresh();
     if (["switch", "logout", "login", "register"].includes(a)) nav("Home");
@@ -225,7 +234,7 @@ function App() {
         requestKey: crypto.randomUUID(),
         target,
         source,
-        ai,
+        ai: !!d.ai && ai && !source,
       });
       nav("Studio", r.project);
       await refresh();
@@ -371,7 +380,7 @@ function App() {
           onClick={() => (d.ai ? mode(!ai) : nav("Settings"))}
         >
           <Box />
-          {ai && d.ai ? "AI" : "Local"}
+          {ai && d.ai ? "Custom AI" : "Local"}
           <ChevronDown size={14} />
         </button>
         <button className="icon" title="Dictate prompt" onClick={voice}>
@@ -435,12 +444,43 @@ function App() {
   const projects = d.projects
     .filter((p) => p.title.toLowerCase().includes(search.toLowerCase()))
     .map((p) => (
-      <button className="item" key={p.id} onClick={() => nav("Studio", p.id)}>
-        <Folder />
-        <span className="grow">{p.title}</span>
-        {p.target}
-        <ChevronRight />
-      </button>
+      <div key={p.id}>
+        <button className="item" onClick={() => nav("Studio", p.id)}>
+          <Folder />
+          <span className="grow">{p.title}</span>
+          {p.target}
+          <ChevronRight />
+        </button>
+        {!browserOnly && !viewer && page === "Projects" && (
+          <div className="row">
+            <button
+              onClick={attempt(async () => {
+                const title = window.prompt("Project name", p.title);
+                if (title?.trim()) await action("rename/" + p.id, { title });
+              })}
+            >
+              Rename
+            </button>
+            <button onClick={attempt(() => action("duplicate/" + p.id, {}))}>
+              Duplicate
+            </button>
+            {u.role === "Owner" && (
+              <button
+                onClick={attempt(async () => {
+                  if (
+                    window.confirm(
+                      "Remove this project from the workspace? Versions are retained for recovery.",
+                    )
+                  )
+                    await action("delete/" + p.id, {});
+                })}
+              >
+                Delete
+              </button>
+            )}
+          </div>
+        )}
+      </div>
     ));
   let username = u.email?.split("@")[0] || "Guest";
   return (
@@ -631,9 +671,21 @@ function App() {
                 </p>
                 <small>Account ID {u.uid}</small>
                 {u.email ? (
-                  <button onClick={attempt(() => action("logout", {}))}>
-                    Sign out
-                  </button>
+                  <>
+                    {form(
+                      "recovery",
+                      <input
+                        required
+                        type="password"
+                        name="password"
+                        placeholder="Confirm password"
+                      />,
+                      "Generate recovery code",
+                    )}
+                    <button onClick={attempt(() => action("logout", {}))}>
+                      Sign out
+                    </button>
+                  </>
                 ) : (
                   <>
                     {form(
@@ -658,6 +710,34 @@ function App() {
                     <button onClick={() => sign(!login)}>
                       {login ? "Create account" : "Sign in to another account"}
                     </button>
+                    <details>
+                      <summary>Recover account</summary>
+                      {form(
+                        "recover",
+                        <>
+                          <input
+                            required
+                            type="email"
+                            name="email"
+                            placeholder="Email"
+                          />
+                          <input
+                            required
+                            type="password"
+                            name="code"
+                            placeholder="Recovery code"
+                          />
+                          <input
+                            type="password"
+                            name="password"
+                            required
+                            minLength={10}
+                            placeholder="New password"
+                          />
+                        </>,
+                        "Reset password",
+                      )}
+                    </details>
                   </>
                 )}
               </>
@@ -711,9 +791,17 @@ function App() {
             {page === "Settings" && (
               <>
                 <h3>Generation</h3>
+                {browserOnly && (
+                  <p>
+                    Browser storage only. Download projects before changing
+                    devices. Administrators can enable cloud accounts and Custom
+                    AI by setting DATABASE_URL and AI_KEY on the server and
+                    redeploying.
+                  </p>
+                )}
                 <p>
                   {d.ai
-                    ? "Select Local in the composer to switch to AI. Prompts and current HTML are sent to the configured provider."
+                    ? "Select Local in the composer to switch to AI. Prompts, selected source files and project context go to the configured provider and any fallback."
                     : "Local engines include business sites, CRM, commerce, AI chat, mobile journals, racing and legacy starters. Custom AI generation requires sign-in and server configuration."}
                 </p>
                 <h3>Voice recognition</h3>
@@ -813,6 +901,21 @@ function App() {
             {page === "Admin" && d.admin && (
               <>
                 <h3>Generation settings</h3>
+                <p>
+                  {d.admin.settings.database} · Fallback{" "}
+                  {d.admin.settings.fallback} · Monthly USD cap{" "}
+                  {d.admin.settings.costCap}
+                </p>
+                <p>
+                  Manage AI_KEY, AI_URL, AI_FALLBACK_KEY, AI_FALLBACK_URL,
+                  AI_FALLBACK_MODEL and AI_MONTHLY_USD in Vercel Environment
+                  Variables. Redeploy after changes.
+                </p>
+                {d.admin.settings.errors.map((e, i) => (
+                  <p key={i}>
+                    {e.created} · {e.task} · {e.status}
+                  </p>
+                ))}
                 <p>
                   Provider key on server ·{" "}
                   {d.admin.settings.providerConfigured
@@ -959,6 +1062,31 @@ function Studio({ rows, composer, build, pid, viewer, type, lang }) {
               <article key={j.id}>
                 <b>{j.prompt}</b>
                 <p>{j.error || j.summary || j.status + "…"}</p>
+                {j.tokens?.requests?.length > 0 && (
+                  <details>
+                    <summary>AI requests</summary>
+                    {j.tokens.requests.map((r, i) => (
+                      <p key={i}>
+                        {r.task} · {r.provider} / {r.model} · {r.status} ·{" "}
+                        {r.input_tokens ?? "?"} in / {r.output_tokens ?? "?"}{" "}
+                        out ·{" "}
+                        {r.total_tokens != null && r.usd != null
+                          ? "~$" + r.usd
+                          : "cost unknown"}
+                      </p>
+                    ))}
+                  </details>
+                )}
+                {j.logs?.length > 0 && (
+                  <details>
+                    <summary>Generation log</summary>
+                    {j.logs.map((l) => (
+                      <p key={l.id}>
+                        {l.stage} · {l.message}
+                      </p>
+                    ))}
+                  </details>
+                )}
                 <div className="row">
                   <button onClick={() => type(j.prompt)}>Reuse</button>
                   {j.summary && (

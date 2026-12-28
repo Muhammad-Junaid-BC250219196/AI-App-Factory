@@ -120,3 +120,70 @@ test("Controlled provider contract: one targeted syntax repair, reserved budget 
   await assert.rejects(generate(j), /disabled/);
   assert.equal(requests.length, 2);
 });
+
+test("Offline contract only: AI CRM uses blank app, staged schema and client, bounded HTTP 429 fallback", async (t) => {
+  const { q } = await import("./db.js");
+  await q("update ai_settings set enabled=true,budget=200000 where id=1");
+  const uid = crypto.randomUUID(),
+    id = crypto.randomUUID();
+  await q("insert into users(id) values($1)", uid);
+  await q("insert into jobs(id,uid) values($1,$2)", id, uid);
+  const old = globalThis.fetch;
+  process.env.AI_FALLBACK_KEY = "fixture-second";
+  process.env.AI_FALLBACK_URL = "https://backup.invalid/v1";
+  t.after(() => {
+    globalThis.fetch = old;
+    delete process.env.AI_FALLBACK_KEY;
+    delete process.env.AI_FALLBACK_URL;
+  });
+  let n = 0;
+  const tasks = [];
+  globalThis.fetch = async (url, opts) => {
+    n++;
+    if (n === 1) return new Response("", { status: 429 });
+    assert.equal(url, "https://backup.invalid/v1/chat/completions");
+    assert.equal(opts.headers.Authorization, "Bearer fixture-second");
+    const task = JSON.parse(JSON.parse(opts.body).messages[1].content);
+    tasks.push(task);
+    const result =
+      n === 2
+        ? { features: ["Test workflow"], design: "fixture" }
+        : n === 3
+          ? {
+              files: {
+                "migration.sql":
+                  task.files["migration.sql"] +
+                  "\nCREATE TABLE IF NOT EXISTS test(id INTEGER PRIMARY KEY);",
+                "routes.js":
+                  "export function routes({app}){app.get('/api/test',(_,res)=>res.json([]))}",
+              },
+            }
+          : {
+              files: {
+                "src/app.js": "main.textContent='contract test'",
+                "src/style.css": "body{color:black}",
+              },
+            };
+    return Response.json({
+      usage: { prompt_tokens: 10, completion_tokens: 10, total_tokens: 20 },
+      choices: [{ message: { content: JSON.stringify(result) } }],
+    });
+  };
+  const [s] = await generate({
+    id,
+    uid,
+    email: "fixture@example.org",
+    prompt: "Build a custom CRM",
+    use_ai: true,
+  });
+  const doc = JSON.parse(s);
+  assert.equal(doc.spec.kind, "custom");
+  assert.equal(tasks[2].files["src/app.js"], "// model must implement");
+  assert.match(tasks[2].implemented["routes.js"], /api\/test/);
+  assert.equal(n, 4);
+  assert.equal(
+    (await q("select * from model_calls where job=$1", id)).length,
+    4,
+  );
+  assert.ok(!s.includes(process.env.AI_FALLBACK_KEY));
+});
