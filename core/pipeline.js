@@ -1,3 +1,4 @@
+import { configured } from "./credentials.js";
 import { readFileSync } from "node:fs";
 import { parse } from "acorn";
 import { plan, domains } from "./plan.js";
@@ -308,13 +309,9 @@ export async function pipeline(j) {
         s.unsupported.join(", ") +
         ". Use the Node/SQLite web stack, Capacitor or Three.js circuit adapter instead.",
     );
-  if (
-    !doc &&
-    s.kind === "custom" &&
-    !(j.use_ai && j.email && process.env.AI_KEY)
-  )
+  if (!doc && s.kind === "custom" && !(j.use_ai && j.email && configured()))
     return;
-  const ai = j.use_ai && j.email && process.env.AI_KEY;
+  const ai = j.use_ai && j.email && configured();
   if (!doc && ai && !["racing", "mobile"].includes(s.kind)) {
     s.aiCustom = true;
     if (s.kind !== "business") s.kind = "custom";
@@ -357,12 +354,12 @@ export async function pipeline(j) {
         "\narticle,form{box-shadow:0 8px 28px #1012250b} @media(max-width:560px){.grid,.split,.board{grid-template-columns:1fr}nav{flex-wrap:wrap}input,select,button{font-size:16px;min-height:46px}}";
       changed = ["src/style.css"];
       summary = "Updated responsive layout and control spacing";
-    } else if (!j.use_ai || !j.email || !process.env.AI_KEY)
+    } else if (!j.use_ai || !j.email || !configured())
       throw Error(
         "This revision requires AI access. Try changing the accent or improving mobile responsiveness, or edit an individual file.",
       );
   }
-  if (j.use_ai && j.email && process.env.AI_KEY && !changed.length) {
+  if (j.use_ai && j.email && configured() && !changed.length) {
     const { files: patch, explanation } = await modelPatch(j, doc, validate);
     if (explanation) return [j.source, explanation];
     if (

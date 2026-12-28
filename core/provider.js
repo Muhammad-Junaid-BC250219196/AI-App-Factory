@@ -1,3 +1,4 @@
+import { providerConfig } from "./credentials.js";
 const env = process.env;
 const chargeable = [
   "src/index.html",
@@ -43,15 +44,15 @@ export async function modelPatch(j, doc, validate) {
   const { q, tx } = await import("../db.js");
   const [settings] = await q("select * from ai_settings where id=1");
   if (!settings.enabled) throw Error("AI disabled by operator");
-  const url = new URL(env.AI_URL || "https://api.openai.com/v1");
+  const config = providerConfig();
+  const url = new URL(config.base);
   if (url.protocol !== "https:" || url.username || url.password)
     throw Error("Provider requires HTTPS without embedded credentials");
   const model =
     (["advanced", "enterprise"].includes(doc.spec.complexity) &&
       (settings.advanced || env.AI_ADVANCED)) ||
     settings.standard ||
-    env.AI_MODEL ||
-    "gpt-4.1-mini";
+    config.model;
   const pricing = JSON.parse(env.AI_RATES || "{}");
   const deadline = Date.now() + (env.VERCEL ? 47000 : 125000);
   let attempt = 0,
@@ -139,7 +140,7 @@ export async function modelPatch(j, doc, validate) {
             ),
             headers: {
               Authorization:
-                "Bearer " + (fallback ? env.AI_FALLBACK_KEY : env.AI_KEY),
+                "Bearer " + (fallback ? env.AI_FALLBACK_KEY : config.key),
               "Content-Type": "application/json",
             },
             body: JSON.stringify({
@@ -182,7 +183,7 @@ export async function modelPatch(j, doc, validate) {
         }
         const content = data.choices[0].message.content;
         if (
-          [env.AI_KEY, env.AI_FALLBACK_KEY, env.DATABASE_URL].some(
+          [config.key, env.AI_FALLBACK_KEY, env.DATABASE_URL].some(
             (value) => value && content.includes(value),
           )
         )

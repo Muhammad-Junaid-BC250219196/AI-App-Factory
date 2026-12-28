@@ -1,3 +1,4 @@
+import { configured } from "./core/credentials.js";
 import express from "express";
 import helmet from "helmet";
 import { rateLimit } from "express-rate-limit";
@@ -430,7 +431,7 @@ app.post("/api/:action{/:pid}", async (req, res) => {
         if (b.ai)
           requireThat(
             u.email &&
-              env.AI_KEY &&
+              configured() &&
               (await run("select enabled from ai_settings where id=1"))[0]
                 .enabled,
             "Model access unavailable",
@@ -455,7 +456,7 @@ app.post("/api/:action{/:pid}", async (req, res) => {
           uid,
           b.prompt,
           b.source || null,
-          !!(b.ai && u.email && env.AI_KEY),
+          !!(b.ai && u.email && configured()),
           b.requestKey || null,
         );
         await run("update projects set updated=now() where id=$1", project);
@@ -480,7 +481,7 @@ app.get("/api/state", async (req, res) => {
   res.json({
     u,
     brand,
-    ai: settings.enabled && !!env.AI_KEY && !!u.email,
+    ai: settings.enabled && !!configured() && !!u.email,
     modelBudget: {
       spent: budget.spent,
       limit: settings.budget || Number(env.AI_MONTHLY_TOKENS || 200000),
@@ -515,7 +516,7 @@ app.get("/api/state", async (req, res) => {
           settings: {
             ...settings,
             budget: settings.budget || Number(env.AI_MONTHLY_TOKENS || 200000),
-            providerConfigured: !!env.AI_KEY,
+            providerConfigured: !!configured(),
             database: env.DATABASE_URL
               ? "PostgreSQL connected"
               : "Embedded database",

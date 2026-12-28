@@ -187,3 +187,15 @@ test("Offline contract only: AI CRM uses blank app, staged schema and client, bo
   );
   assert.ok(!s.includes(process.env.AI_FALLBACK_KEY));
 });
+
+test("Deployment token is opt-in and locked to Vercel Gateway", async () => {
+  const { providerConfig } = await import("./core/credentials.js");
+  const e = { VERCEL_OIDC_TOKEN: "test-id", AI_URL: "https://other.invalid" };
+  assert.equal(providerConfig(e).key, undefined);
+  e.AI_GATEWAY = "1";
+  assert.equal(providerConfig(e).base, "https://ai-gateway.vercel.sh/v1");
+  assert.equal(providerConfig(e).key, "test-id");
+  e.AI_KEY = "other";
+  assert.equal(providerConfig(e).key, "other");
+  assert.equal(providerConfig(e).base, e.AI_URL);
+});

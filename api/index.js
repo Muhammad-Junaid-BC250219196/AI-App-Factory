@@ -1,3 +1,4 @@
+import { configured } from "../core/credentials.js";
 // Vercel production entry. Keep state in PostgreSQL or in the user's browser.
 import { rateLimit } from "express-rate-limit";
 import express from "express";
@@ -71,15 +72,13 @@ export default async function handler(req, res) {
       const { q } = await import("../db.js");
       const [settings] = await q("select enabled from ai_settings where id=1");
       await q("select status from model_calls limit 0");
-      return res
-        .status(200)
-        .json({
-          storage: "postgres",
-          ai:
-            settings.enabled && process.env.AI_KEY
-              ? "configured-unverified"
-              : "disabled",
-        });
+      return res.status(200).json({
+        storage: "postgres",
+        ai:
+          settings.enabled && configured()
+            ? "configured-unverified"
+            : "disabled",
+      });
     } catch {
       return res.status(503).json({ storage: "unavailable" });
     }
@@ -90,10 +89,8 @@ export default async function handler(req, res) {
     return (await server).default(req, res);
   } catch {
     console.error("Database initialization failed");
-    return res
-      .status(503)
-      .json({
-        error: "Cloud workspace unavailable. Check database configuration.",
-      });
+    return res.status(503).json({
+      error: "Cloud workspace unavailable. Check database configuration.",
+    });
   }
 }

@@ -1,3 +1,4 @@
+import { configured } from "./core/credentials.js";
 import { pipeline, validate, trusted } from "./core/pipeline.js";
 import { modern, decode } from "./core/format.js";
 import { readFileSync, existsSync } from "node:fs";
@@ -242,7 +243,7 @@ export async function generate(j) {
     if (!v) throw Error("No earlier version");
     return [v.source, "Restored preceding version"];
   }
-  if (s && j.use_ai && j.email && env.AI_KEY) {
+  if (s && j.use_ai && j.email && configured()) {
     const { modelPatch } = await import("./core/provider.js");
     const { html } = await modelPatch(j, {
       spec: { complexity: p.length > 400 ? "advanced" : "simple" },
