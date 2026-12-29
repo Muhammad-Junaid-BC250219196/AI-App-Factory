@@ -1,3 +1,4 @@
+import { checkWorkspace } from "./core/vm-access.mjs";
 // Tests the reviewed compiler with fixed inputs only. No remote model or arbitrary user source executes here.
 import { plan } from "./core/plan.js";
 import { compileModules, adapter } from "./core/modules.js";
@@ -118,6 +119,8 @@ try {
           "details cart registration checkout inventory order isolation admin fulfilment passed",
         );
       } else {
+        await checkWorkspace(url.slice(0, -1), t);
+        console.log("VM permissions suite passed");
         for (const k of doc.spec.architecture.modules) {
           await click(k);
           await page.getByRole("heading", { name: k, exact: true }).waitFor();

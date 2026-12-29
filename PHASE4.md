@@ -28,3 +28,7 @@ core/limits.js separates hard quota responses from retryable rate limits, suppor
 ## 5. Team permissions
 
 Added role_label, allow_ai and allow_manage to members without changing existing grants. A custom grant names an access profile for a specific member. These are not centrally managed reusable role objects. Owners and Administrators can assign scoped profiles. Editor permissions and session membership are rechecked at job completion. The build and 8 integration tests passed with a custom editor denied rename, AI and membership changes and a coordinator allowed rename. Separate disposable PostgreSQL passed registration, restoration, isolation, recovery and revocation.
+
+## 6. VM checks
+
+The disposable VM now runs a two-user isolation and revocation test for compiled record workspaces. Its helper passed on both locally built CRM and SaaS outputs. Browser and API errors remain bounded. No TypeScript or native runner is installed.

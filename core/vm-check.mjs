@@ -1,3 +1,4 @@
+import { checkWorkspace } from "./vm-access.mjs";
 // Load bundled Linux shared libraries for this minimal VM.
 process.env.AWS_EXECUTION_ENV = "AWS_Lambda_nodejs22.x";
 const { default: chromium } = await import("@sparticuz/chromium");
@@ -43,6 +44,10 @@ try {
       throw Error("Bad password accepted");
     token = (await (await post("auth", account)).json()).token;
     if (!token) throw Error("Login failed");
+    if (process.argv[3] === "workspace") {
+      await checkWorkspace(host, token);
+      console.log("Workspace isolation, grants and revocation passed");
+    }
     console.log(
       "SQLite registration, logout, password rejection and login passed",
     );

@@ -46,7 +46,7 @@ export async function runIsolated(doc, log, seconds = 180, options = {}) {
     await vm.updateNetworkPolicy("deny-all");
     await log("build", "Dependencies installed · network disabled · compiling");
     const files = { ...doc.files, "project.json": JSON.stringify(doc.spec) };
-    for (const name of ["vm-preview.mjs", "vm-check.mjs"])
+    for (const name of ["vm-preview.mjs", "vm-check.mjs", "vm-access.mjs"])
       files[name] = readFileSync("core/" + name, "utf8");
     await vm.writeFiles(
       Object.entries(files).map(([path, data]) => ({
@@ -70,7 +70,15 @@ export async function runIsolated(doc, log, seconds = 180, options = {}) {
       detached: true,
     });
     await log("test", "Checking HTTP, authentication and Chromium rendering");
-    const check = await run(["node", "vm-check.mjs", doc.spec.kind], 32);
+    const check = await run(
+      [
+        "node",
+        "vm-check.mjs",
+        doc.spec.kind,
+        ["crm", "saas"].includes(doc.spec.adapter) ? "workspace" : "other",
+      ],
+      38,
+    );
     const output = clean(await check.stdout());
     if (output) await log("test", output);
     if (check.exitCode) {
