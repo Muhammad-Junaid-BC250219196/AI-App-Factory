@@ -1,3 +1,4 @@
+import { promptError, originalBrief } from "../core/brief.js";
 import { configured } from "../core/credentials.js";
 // Vercel production entry. Keep state in PostgreSQL or in the user's browser.
 import { rateLimit } from "express-rate-limit";
@@ -17,10 +18,9 @@ guest.get("/api/state", (_, res) =>
 guest.post("/api/local", async (req, res) => {
   try {
     const { prompt, source, input, previous } = req.body;
+    const issue = promptError(originalBrief(prompt, req.body.target));
+    if (issue) throw Error(issue);
     if (
-      typeof prompt !== "string" ||
-      !prompt.trim() ||
-      prompt.length > 8000 ||
       [source, input, previous].some(
         (v) => v != null && (typeof v !== "string" || v.length > 150000),
       )

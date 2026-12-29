@@ -1,3 +1,4 @@
+import { projectTarget, originalBrief } from "./core/brief.js";
 const key = "app-factory:workspace:1";
 export function workspace(brand) {
   const all = JSON.parse(localStorage.getItem(key) || "[]");
@@ -25,8 +26,8 @@ export async function localRequest(path, body, request) {
   if (!project)
     project = {
       id: crypto.randomUUID(),
-      target: /android|ios|mobile/i.test(body.prompt) ? "Mobile" : body.target,
-      title: body.prompt.slice(0, 55),
+      target: projectTarget(body.prompt, body.target),
+      title: originalBrief(body.prompt, body.target).slice(0, 55),
       rows: [],
     };
   const versions = project.rows.filter((r) => r.source);

@@ -61,6 +61,26 @@ test("Factory integration", async (t) => {
     }
     throw Error("Job timeout");
   }
+  await t.test("Long local game briefs retain their original text and explicit scope", async () => {
+    const { circuitScope, maxPrompt } = await import("./core/brief.js");
+    const c = client();
+    await c("guest", {});
+    const brief = "# PROJECT: NEON APEX – 3D OPEN-WORLD RACING CHAMPIONSHIP with mobile controls and multiplayer".padEnd(maxPrompt, "x");
+    const bad = await c("build", { target: "Game", prompt: brief + "!" }, 400);
+    assert.match(bad.error, /50,000/);
+    const { project } = await c("build", { target: "Game", prompt: circuitScope + brief });
+    let v;
+    for (let i = 0; i < 50; i++) {
+      [v] = await c("project/" + project);
+      if (!["Queued", "Building"].includes(v.status)) break;
+      await delay(150);
+    }
+    assert.equal(v.target, "Game");
+    assert.equal(v.status, "Checked", v.error);
+    const { spec } = JSON.parse(v.source);
+    assert.equal(spec.kind, "racing");
+    assert.ok(spec.brief === brief);
+  });
   let password = "password-for-tests";
   await t.test("Registration and authentication", async () => {
     for (let [c, email] of [

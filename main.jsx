@@ -1,3 +1,5 @@
+import { promptError, circuitScope } from "./core/brief.js";
+import { plan } from "./core/plan.js";
 import ProjectPanel from "./ProjectPanel.jsx";
 import { modern } from "./core/format.js";
 import React, { useState as state, useEffect, useRef } from "react";
@@ -236,6 +238,12 @@ function App() {
   const build = attempt(
     async (text = prompt, source = file, verify = false, repair = false) => {
       if (pending || busy(rows.at(-1))) return;
+      const issue = promptError(text);
+      if (issue) return warn(issue);
+      if (!pid && !source && target === "Game" && !ai && /racing|racer|driving/i.test(text) && /3d|open.world/i.test(text) && plan(text, target).unsupported.length) {
+        if (!window.confirm("Local mode can build a single-player 3D racing circuit with Three.js. Open-world exploration, multiplayer and custom engines are unavailable. Build the circuit and keep your original brief as reference? Cancel to edit.")) return;
+        text = circuitScope + text;
+      }
       wait(true);
       const requestKey = crypto.randomUUID();
       let stopped = false;

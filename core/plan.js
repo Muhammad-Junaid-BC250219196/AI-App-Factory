@@ -1,3 +1,4 @@
+import { circuitScope } from "./brief.js";
 import { requirements } from "./requirements.js";
 export const domains = {
   arena: {
@@ -90,6 +91,12 @@ export const domains = {
   custom: { name: "Workspace", design: "Industry specific", features: [] },
 };
 export function plan(prompt, target = "Web") {
+  if (target === "Game" && prompt.startsWith(circuitScope)) {
+    const spec = plan("Build a 3D racing circuit", target);
+    spec.brief = prompt.slice(circuitScope.length);
+    spec.pending.push("Circuit only. Original brief retained for reference. Open world, multiplayer and other custom requirements are outside this build.");
+    return spec;
+  }
   const p = prompt.toLowerCase();
   const game = /racing|racer|driving|car game|ریس/.test(p);
   const wants3d = /\b3d\b|open.world|realistic|drift|vehicle physics/.test(p);

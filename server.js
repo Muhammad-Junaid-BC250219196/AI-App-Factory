@@ -1,3 +1,4 @@
+import { promptError, projectTarget, originalBrief } from "./core/brief.js";
 import { configured } from "./core/credentials.js";
 import { verifyJob } from "./core/qa.js";
 import { modern } from "./core/format.js";
@@ -497,13 +498,11 @@ app.post("/api/:action{/:pid}", async (req, res) => {
       );
     else if (a === "build") {
       if (b.ai || b.verify) requireThat(u.allow_ai);
+      const issue = promptError(originalBrief(b.prompt, b.target));
+      requireThat(!issue, issue, 400);
       requireThat(
-        typeof b.prompt === "string" &&
-          b.prompt.trim() &&
-          b.prompt.length <= 8000 &&
-          (!b.source ||
-            (typeof b.source === "string" && b.source.length <= 150000)),
-        "Invalid request or size limit",
+        !b.source || (typeof b.source === "string" && b.source.length <= 150000),
+        "Project source must be text of at most 150,000 characters.",
         400,
       );
       const runChecks = !!(
@@ -556,8 +555,8 @@ app.post("/api/:action{/:pid}", async (req, res) => {
             "insert into projects(id,org,title,target) values($1,$2,$3,$4)",
             project,
             org,
-            b.prompt.slice(0, 55),
-            /android|ios|mobile/i.test(b.prompt) ? "Mobile" : b.target || "Web",
+            originalBrief(b.prompt, b.target).slice(0, 55),
+            projectTarget(b.prompt, b.target),
           );
         await run(
           "insert into jobs(id,project,uid,prompt,input,use_ai,request_key,run_checks) values($1,$2,$3,$4,$5,$6,$7,$8)",
