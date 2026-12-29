@@ -350,6 +350,15 @@ export async function modelPatch(j, doc, validate) {
   const max = Number(env.AI_OUTPUT_LIMIT || 6000);
   if (!Number.isSafeInteger(max) || max < 100 || max > 16000)
     throw Error("Invalid model token limit");
+  if (j.extend) {
+    const result = await ask(
+      { request: j.prompt, modules: doc.spec.architecture.modules },
+      'Return JSON {"label":"short plural module name"}. A module is a searchable record list with name, status, notes and amount. If that cannot cover the request, return {"error":"unsupported"}.',
+      "revision",
+      450,
+    );
+    return { label: result.label };
+  }
   if (j.moduleKind && !j.source && !j.fix) {
     const plan = await ask(
       { type: j.moduleKind, brief: j.prompt.slice(0, 3200) },
@@ -428,7 +437,8 @@ export async function modelPatch(j, doc, validate) {
   const context = {
     request: j.prompt,
     spec: doc.spec,
-    memory: doc.changes,
+    memory: doc.changes?.slice(-4),
+    prior: j.source ? j.prior : undefined,
     inventory: Object.keys(doc.files),
   };
   if (fresh) {

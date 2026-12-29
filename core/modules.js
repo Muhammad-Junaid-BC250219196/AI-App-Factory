@@ -54,6 +54,23 @@ export function compileModules(doc, kind, plan) {
               "Register",
             ].includes(x),
         )
+        .filter(
+          (x, i, list) =>
+            ![
+              "permissions",
+              "roles",
+              "login",
+              "members",
+              "users",
+              "workspaces",
+              "dashboard",
+              "reports",
+              "team",
+              "register",
+            ].includes(x.toLowerCase()) &&
+            list.findIndex((item) => item.toLowerCase() === x.toLowerCase()) ===
+              i,
+        )
         .slice(0, 9);
   const states = [
     ...new Set(labels(plan.states).filter((x) => x !== "All")),
@@ -106,4 +123,44 @@ export function compileModules(doc, kind, plan) {
     f["src/app.js"] = prefix + read("apps/commerce.js");
   }
   return s;
+}
+
+// Persist just the shared record configuration. Fail closed if manual edits
+// changed either declaration or if the app is no longer a compatible module.
+export function extendRecords(doc, label) {
+  if (
+    !["crm", "saas"].includes(doc.spec.adapter) ||
+    typeof label !== "string" ||
+    !/^[\p{L}\p{M}\p{N} .&()-]{1,40}$/u.test(label) ||
+    !label.trim()
+  )
+    throw Error("Invalid record module");
+  label = label.trim();
+  const paths = ["src/app.js", "routes.js"];
+  const old = doc.files[paths[0]].split("\n")[0];
+  if (
+    !old.startsWith("const model=") ||
+    !old.endsWith(";") ||
+    !doc.files[paths[1]].startsWith(old + "\n")
+  )
+    throw Error(
+      "Client and server module definitions differ. Review both files before editing.",
+    );
+  const model = JSON.parse(old.slice(12, -1));
+  if (
+    [...model.modules, "Team", "Dashboard", "Reports"].some(
+      (x) => x.toLowerCase() === label.toLowerCase(),
+    )
+  )
+    throw Error("Module already exists");
+  model.modules.push(label);
+  for (const path of paths)
+    doc.files[path] =
+      "const model=" +
+      JSON.stringify(model) +
+      ";" +
+      doc.files[path].slice(old.length);
+  doc.spec.architecture.modules = model.modules;
+  doc.spec.features.push(label);
+  return paths;
 }

@@ -1,4 +1,4 @@
-import { adapter, compileModules } from "./modules.js";
+import { adapter, compileModules, extendRecords } from "./modules.js";
 import { configured } from "./credentials.js";
 import { readFileSync } from "node:fs";
 import { parse } from "acorn";
@@ -342,7 +342,21 @@ export async function pipeline(j) {
     const color = p.match(
       /#[0-9a-f]{6}|\b(?:teal|orange|blue|green|pink|purple|red|black)\b/i,
     )?.[0];
-    if (ai) {
+    if (
+      ai &&
+      ["crm", "saas"].includes(s.adapter) &&
+      /^add (?:a |an )?[\p{L} -]{1,40} (?:records? |crud )?module[.!]?$/iu.test(
+        p.trim(),
+      ) &&
+      !/help|payment|report|auth|billing|login|admin/i.test(p)
+    ) {
+      const { label } = await modelPatch({ ...j, extend: true }, doc, validate);
+      changed = extendRecords(doc, label);
+      summary =
+        "Added " +
+        label +
+        " with existing workspace permissions, search and reports";
+    } else if (ai) {
       /* Route the complete instruction to the model. */
     } else if (color && /theme|accent|color|rang/i.test(p)) {
       doc.files["src/style.css"] += "\n:root{--accent:" + color + "}";

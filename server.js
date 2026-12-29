@@ -655,7 +655,21 @@ async function worker(project = null) {
           );
           if (!active) throw Error("Cancelled");
         };
-        const context = { ...job, ...ctx, log, deadline: Date.now() + 195000 };
+        const prior =
+          ctx.source && job.use_ai
+            ? await q(
+                "select j.status,left(j.error,140) as error,left(v.summary,160) as summary from jobs j left join versions v on v.id=j.id where j.project=$1 and j.id<>$2 order by j.created desc limit 3",
+                job.project,
+                job.id,
+              )
+            : undefined;
+        const context = {
+          ...job,
+          ...ctx,
+          prior,
+          log,
+          deadline: Date.now() + 195000,
+        };
         await log(
           "requirements",
           "Analyzing " + ctx.target + " requirements and dependencies",

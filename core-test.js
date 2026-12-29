@@ -328,3 +328,23 @@ test("Repeated API failures switch repair files without weakening auth", async (
   const denied = error.replace("400", "403");
   assert.equal(repairTarget(denied, denied), "src/app.js");
 });
+test("Record modules preserve unrelated source and fail on divergent contracts", async () => {
+  const { extendRecords } = await import("./core/modules.js");
+  const line = 'const model={"modules":["Projects"]};\n';
+  const doc = {
+    spec: { adapter: "saas", architecture: {}, features: [] },
+    files: {
+      "src/app.js": line + "// browser",
+      "routes.js": line + "// server",
+      "migration.sql": "keep",
+    },
+  };
+  assert.deepEqual(extendRecords(doc, "Tickets"), ["src/app.js", "routes.js"]);
+  assert.equal(doc.files["migration.sql"], "keep");
+  assert.ok(doc.files["routes.js"].endsWith("// server"));
+  assert.throws(() => extendRecords(doc, "tickets"), /already/);
+  doc.files["routes.js"] = "diverged";
+  const copy = JSON.stringify(doc);
+  assert.throws(() => extendRecords(doc, "Clients"), /differ/);
+  assert.equal(JSON.stringify(doc), copy);
+});
