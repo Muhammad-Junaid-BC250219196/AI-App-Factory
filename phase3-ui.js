@@ -50,7 +50,7 @@ p.on("pageerror", (e) =>
     e.message.replace(/https?:\/\/\S+/g, "[origin]").slice(0, 120),
   ),
 );
-const run = async (fn) => {
+const run = async (fn, history = false) => {
   const prior = last?.id;
   last = null;
   const response = p.waitForResponse(
@@ -80,6 +80,7 @@ const run = async (fn) => {
   for (const row of last.logs || [])
     console.log(row.stage, row.message.slice(0, 180));
   if (!last.source) throw Error("No accepted version");
+  if (history) return;
   await p.locator("iframe").waitFor();
   if (last.preview) {
     await p.waitForFunction(
@@ -205,7 +206,7 @@ try {
   console.log("ZIP downloaded");
   if (process.env.QA_OUTPUT)
     await dl.saveAs(process.env.QA_OUTPUT + "/" + kind + ".zip");
-  if (kind === "control" || kind === "crm") {
+  if ((kind === "control" && !process.env.QA_REPAIR_ONLY) || kind === "crm") {
     await p.locator("aside .avatar").click();
     await click("Sign out");
     await p.locator(".composer textarea").waitFor();
@@ -226,16 +227,22 @@ try {
       "Local"
     )
       await p.getByTitle("Switch generation engine").click();
-    await submit(
-      "Add a keyboard shortcuts help module to src/app.js: a floating Help button bottom right opens and closes an accessible dialog describing Tab and Enter. Preserve all previous features. Change only src/app.js.",
-    );
+    const structured = process.env.QA_RECORDS === "1" && kind === "crm";
+    if (structured) await submit("Add a Tickets module");
+    else
+      await submit(
+        "Add a keyboard shortcuts help module to src/app.js: a floating Help button bottom right opens and closes an accessible dialog describing Tab and Enter. Preserve all previous features. Change only src/app.js.",
+      );
     const old = JSON.parse(before),
       next = JSON.parse(last.source);
     const changed = Object.keys(old.files).filter(
       (k) => old.files[k] !== next.files[k],
     );
     console.log("changes", changed);
-    assert.deepEqual(changed, ["src/app.js"]);
+    assert.deepEqual(
+      changed.sort(),
+      structured ? ["routes.js", "src/app.js"] : ["src/app.js"],
+    );
     if (await frame.locator("select[name=mode]").count()) {
       await frame
         .locator("input[name=email]")
@@ -249,9 +256,35 @@ try {
       "updated buttons",
       await frame.locator("button").allInnerTexts(),
     );
-    await frame.getByRole("button", { name: /help/i }).first().click();
-    await frame.getByText(/Tab/i).first().waitFor();
-    console.log("PASS new module");
+    if (structured) {
+      const label = next.spec.architecture.modules.at(-1);
+      assert.match(label, /ticket/i);
+      await press(label);
+      await frame.getByRole("heading", { name: label, exact: true }).waitFor();
+      await frame.locator("main input[name=name]").fill("Ticket example");
+      await press("Add record");
+      await frame.getByText("Ticket example", { exact: true }).waitFor();
+      await press("Contacts");
+      await frame
+        .getByRole("heading", { name: "Contacts", exact: true })
+        .waitFor();
+      console.log("PASS new records module and prior Contacts screen");
+      await click("History");
+      await run(
+        () =>
+          p
+            .getByRole("button", { name: "Restore", exact: true })
+            .last()
+            .click(),
+        true,
+      );
+      assert.equal(before, last.source);
+      console.log("PASS restored exact original version");
+    } else {
+      await frame.getByRole("button", { name: /help/i }).first().click();
+      await frame.getByText(/Tab/i).first().waitFor();
+      console.log("PASS new module");
+    }
   }
 } catch (e) {
   console.log("FAIL", e.message.split("\n")[0].slice(0, 170));

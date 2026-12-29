@@ -44,3 +44,32 @@ ZIP snapshot and secret-pattern test passed. New multi-file ZIPs include factory
 ## 9. Administration
 
 Added organization and total project counts, running sandbox job count, daily provider failures, latest model call and monthly remaining builds. These are observed calls, not a synthetic availability claim. Build and disposable PostgreSQL tests passed. No live owner was granted root access. Existing plan and token limits remain active, no billing setup changes.
+
+## 10. Final acceptance and operation
+
+Production https://app-builder-two-drab.vercel.app/ on the existing app-builder project. Vercel release app-builder-r387g20dg reported READY. The root returned 200 and health reported postgres. The provider health label is deliberately configured-unverified until measured by actual calls. No payment provider was activated or card added. Tests created synthetic accounts, projects and temporary preview data. No production records were removed.
+
+Use an account, switch Local to Custom AI and request a CRM with contacts and leads, a SaaS manager with projects and tasks, or an ecommerce store with sample products. In a private generated app use the registration selector to create separate sandbox credentials. Use sample data only. Open Quality for schema, endpoints, plan and log output. A sandbox expires after a few minutes. Build again for a fresh preview with a fresh database. The factory account stores source versions, not records from the temporary app. Export and run on a persistent host for durable generated app data. The factory.json snapshot inside a new multi-file export can be attached on Home.
+
+| Verification | Evidence |
+|---|---|
+| Baseline and final | 21 baseline, 25 final checks passed. Build succeeded and npm audit reported no known vulnerabilities. |
+| Platform and database | Registration, authentication, tenant denial, custom permissions, revocation, job deduplication, recovery, API errors, restore, rename and copy tested with local HTTP tests and a separate PostgreSQL database. |
+| Browser and fixtures | All six Studio previews and six fixed export builds passed. Checks include mobile web width, creation of Capacitor Android and iOS folders, game camera, controls and fence collision. No native binaries or app store publishing. |
+| CRM | Live model planned the final CRM in 344 tokens. All six entity lists saved data. Real registration, workspace membership denial, viewer denial, editor grant, removal, logout and login succeeded. Search, reports and ZIP passed. |
+| Modification | Sign-out and sign-in restored identical source. A 205-token AI revision added Tickets. Only routes.js and src/app.js changed. The VM rebuilt and reran checks. A ticket saved and Contacts remained accessible. History restored the original source exactly. Restoration itself ran static validation. |
+| Import | Another session imported factory.json from the final CRM ZIP. The source matched exactly. The schema view and GET /api/spaces listing opened. |
+| SaaS | Final live plan used 368 tokens. Browser registration, project and task writes, search, report and ZIP passed. Two-account API checks passed including Viewer denial, role grant, removal and session revocation. |
+| Commerce | Final live plan used 426 tokens. Product details, cart, registration, delivery checkout, saved order history and download passed. Merchant and inventory changes were verified on the compiled local fixture. No live funds. |
+| Repair | A deliberate syntax error on the local CRM starter was caught at src/app.js line 155. A live 3,542-token repair replaced that file only. VM compile, SQLite auth, browser registration, navigation and export passed. |
+| General AI | One structured planning request for each module app. The compiler owns the shared contracts. The general free-form generator, alternate models and network integrations have different limits. |
+
+### Configuration and remaining scope
+
+Set DATABASE_URL for PostgreSQL and GROQ_API_KEY for the tested AI path. AI_KEY, AI_URL and AI_MODEL configure an alternative. AI_FALLBACK_KEY and AI_FALLBACK_URL must both be provided for a second provider. AI_FALLBACK_MODEL, AI_MONTHLY_TOKENS, AI_MONTHLY_USD and AI_RATES are optional settings. Hosted sandboxes require Vercel Sandbox access and deployment OIDC. SANDBOX_HOURLY_LIMIT defaults to 25 requested jobs, excluding extra repair VMs. Use ROOT_ID only for the verified owner's user UUID. The three additive member columns migrate on startup unless DB_AUTO_MIGRATE=0, in which case run node migrate.js before rollout. The prior app version tolerates the extra columns. To roll back a release, redeploy commit 61bf352 without dropping data. Earlier code does not enforce the new custom grants, so review those accounts before rollback.
+
+The CRM and project manager use common record fields, no relational deal-to-company workflow or task dependency graph. The generated store uses delivery orders, no card checkout. Merchant operations require a long random OWNER_KEY on the host. Generated SQLite deployments need persistent disk. No automatic customer publishing to Vercel, separate persistent per-customer database provisioning, native Expo or React Native build pipeline, TypeScript runner, Godot, Unity, multiplayer infrastructure or production security certification. Urdu and Roman Urdu interpretation has limited routing and has not had full acceptance testing. Provider quotas and preview expiry remain real constraints. Arbitrary feature edits are not guaranteed. Live root controls, large-scale concurrency, voice input and external billing were not exercised.
+
+### Reproduction
+
+Run npm ci, npm run build, npm test, node module-test.js, npm run studio and npm run acceptance with Chromium available. The module and acceptance harnesses execute only reviewed fixture inputs. For an isolated disposable PostgreSQL environment use TEST_DATABASE=1 node postgres-test.js. Live tests require RUN_LIVE_QA=1 node phase3-ui.js followed by the HTTPS base URL and crm, saas, commerce or control. Use QA_RECORDS=1 for Tickets and restore, or QA_REPAIR_ONLY=1 for the isolated control. These tests consume quota. Never publish a QA_KEEP_LINK output.
