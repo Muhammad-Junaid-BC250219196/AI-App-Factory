@@ -122,6 +122,10 @@ test("Controlled provider contract: one targeted syntax repair, reserved budget 
 });
 
 test("Offline contract only: AI CRM uses blank app, staged schema and client, bounded HTTP 429 fallback", async (t) => {
+  delete process.env.DATABASE_URL;
+  process.env.DATA_DIR = mkdtempSync("/tmp/contract-db-");
+  process.env.AI_KEY = "test-only";
+  process.env.AI_URL = "https://fixture.invalid/v1";
   const { q } = await import("./db.js");
   await q("update ai_settings set enabled=true,budget=200000 where id=1");
   const uid = crypto.randomUUID(),
@@ -347,4 +351,21 @@ test("Record modules preserve unrelated source and fail on divergent contracts",
   const copy = JSON.stringify(doc);
   assert.throws(() => extendRecords(doc, "Clients"), /differ/);
   assert.equal(JSON.stringify(doc), copy);
+});
+test("Provider quota boundaries and bounded retries", async () => {
+  const { providerFailure: f } = await import("./core/limits.js");
+  assert.equal(
+    f(
+      429,
+      { error: { message: "Tokens per day (TPD) limit reached" } },
+      null,
+      0,
+    ).wait,
+    0,
+  );
+  assert.equal(f(429, null, "35", 0).wait, 36000);
+  assert.equal(f(429, null, "Thu, 01 Jan 1970 00:00:04 GMT", 0, 0).wait, 5000);
+  assert.equal(f(503, null, null, 1).wait, 3000);
+  assert.equal(f(400, null, null, 0).wait, 0);
+  assert.equal(f(401, null, null, 0).wait, 0);
 });

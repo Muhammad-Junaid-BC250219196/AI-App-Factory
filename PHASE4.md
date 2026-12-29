@@ -20,3 +20,7 @@ CRM used 355 tokens. The live iframe saved contacts, leads, companies, deals, ac
 ## 3. Incremental changes
 
 On the live stage 2 CRM, Help changed only src/app.js and opened after the sandbox rebuild. The earlier control failure remains in the Phase 3 report. Added compact prior job context scoped by project. Simple record module additions now change matching client and server model declarations together. Divergence and duplicates reject the edit. Two targeted tests passed for context selection and atomic updates. Custom field relationships and arbitrary module types still need manual review.
+
+## 4. Provider limits
+
+core/limits.js separates hard quota responses from retryable rate limits, supports numeric/date Retry-After and backs off on temporary failures. No automatic purchase or extra provider credentials. An isolated fallback test initially inherited missing setup from a different test. After giving it explicit offline configuration, both fallback and delay tests passed. These are contract tests. No live alternate provider claim.

@@ -1,3 +1,4 @@
+import { providerFailure } from "./limits.js";
 import { geminiRequest, geminiResult, geminiError } from "./gemini.js";
 import { providerConfig } from "./credentials.js";
 const env = process.env;
@@ -210,41 +211,30 @@ export async function modelPatch(j, doc, validate) {
         );
         if (!r.ok) {
           status = "Provider HTTP " + r.status;
+          const detail = await r.json().catch(() => null);
+          const { wait: pause, hint } = providerFailure(
+            r.status,
+            detail,
+            r.headers.get("retry-after"),
+            retries,
+          );
+          if (hint) status += " · " + hint;
+          if (native && !hint) status += " · " + geminiError(detail);
           if (
             groq &&
             retries < Math.min(2, settings.repairs) &&
-            [400, 429, 503].includes(r.status)
+            pause > 0 &&
+            pause < 70000 &&
+            Date.now() + pause + 10000 < deadline
           ) {
-            const detail = await r.json().catch(() => null);
-            const pause =
-              r.status === 429
-                ? Math.max(
-                    12,
-                    Math.ceil(Number(r.headers.get("retry-after") || 60)),
-                  ) *
-                    1000 +
-                  2000
-                : 1500;
-            if (
-              (r.status !== 400 ||
-                detail?.error?.code === "json_validate_failed") &&
-              pause > 0 &&
-              pause < 70000 &&
-              Date.now() + pause + 10000 < deadline
-            ) {
-              retries++;
-              await j.log?.(
-                "retry",
-                status + " · retry in " + Math.ceil(pause / 1000) + " seconds",
-              );
-              await new Promise((resolve) => setTimeout(resolve, pause));
-              continue;
-            }
+            retries++;
+            await j.log?.(
+              "retry",
+              status + " · retry in " + Math.ceil(pause / 1000) + " seconds",
+            );
+            await new Promise((resolve) => setTimeout(resolve, pause));
+            continue;
           }
-          if (native)
-            status += " · " + geminiError(await r.json().catch(() => null));
-          if (r.status === 429)
-            status += " · provider quota reached; wait before retrying";
           retry = r.status === 429 || r.status === 408 || r.status >= 500;
           throw Error(status);
         }
