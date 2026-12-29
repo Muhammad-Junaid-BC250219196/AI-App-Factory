@@ -369,3 +369,20 @@ test("Provider quota boundaries and bounded retries", async () => {
   assert.equal(f(400, null, null, 0).wait, 0);
   assert.equal(f(401, null, null, 0).wait, 0);
 });
+test("ZIP snapshot restores every file and rejects credential patterns", async () => {
+  const { unzipSync, strFromU8 } = await import("fflate");
+  const archive = unzipSync(bundle({ source }));
+  const snapshot = strFromU8(archive["factory.json"]);
+  const [restored] = await generate({
+    input: snapshot,
+    prompt: "Import factory.json",
+  });
+  assert.equal(restored, source);
+  check(restored);
+  assert.ok(archive[".env.example"] && archive["DEPLOY.md"]);
+  for (const [k, v] of Object.entries(JSON.parse(restored).files))
+    assert.equal(strFromU8(archive[k]), v);
+  const d = JSON.parse(source);
+  d.spec.brief = "gsk_" + "x".repeat(40);
+  assert.throws(() => bundle({ source: JSON.stringify(d) }), /secret/);
+});

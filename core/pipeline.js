@@ -164,6 +164,14 @@ export function validate(doc) {
       ))
   )
     throw Error("Invalid review");
+  if (
+    /(?:gsk_[A-Za-z0-9_-]{24,}|AIza[\w-]{30,}|sk-[\w-]{25,}|postgres(?:ql)?:\/\/[^\s@]+:[^\s@]+@|-----BEGIN [^\n]*PRIVATE KEY-----)/i.test(
+      JSON.stringify(doc),
+    )
+  )
+    throw Error(
+      "Possible secret in source or project brief. Remove it and use server environment variables.",
+    );
   const f = doc.files;
   if (
     !f ||

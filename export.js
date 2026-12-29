@@ -9,6 +9,18 @@ export function bundle(v) {
     const entries = {
       ...doc.files,
       "project.json": JSON.stringify(doc.spec, null, 2),
+      "factory.json": v.source,
+      ".env.example":
+        doc.spec.kind === "racing"
+          ? "PORT=4000\n"
+          : "HOST=127.0.0.1\nPORT=4000\nDB_PATH=./project.sqlite\nOWNER_KEY=\nAPP_ORIGIN=\nMODEL_KEY=\n",
+      ".gitignore":
+        "node_modules/\n.env*\n!.env.example\n*.sqlite*\ndist/\nruntime.mjs\n",
+      "DEPLOY.md":
+        "Use Node 24. Review source first. Install with npm install and compile with npm run build. Set environment variables on the host before npm start. The server applies migration.sql on startup when present. Use one instance with a writable persistent DB_PATH and HTTPS. Never publish the repository root. Only dist contains browser assets. Keep factory.json private as it includes project instructions. Import it on Home to restore generated source without users, sessions or runtime data.\n" +
+        (doc.spec.kind === "racing"
+          ? "This game can also be published as a static dist folder."
+          : "For containers set HOST=0.0.0.0 behind an HTTPS reverse proxy. Do not rely on ephemeral serverless disk for SQLite. Use a unique random OWNER_KEY for merchant or inbox operations."),
       "checks.txt": report,
       "release.json": JSON.stringify({ version: v.id, project: v.project }),
     };

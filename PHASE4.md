@@ -36,3 +36,7 @@ The disposable VM now runs a two-user isolation and revocation test for compiled
 ## 7. Workspace
 
 Added platform filter, latest job status, schema and API details and Home attachment support for an extracted factory.json snapshot. Build passed. Existing editor, voice dictation, preview, search, saved versions and theme controls retained. Dictation requires browser support. Platform categories are not arbitrary tags.
+
+## 8. Export
+
+ZIP snapshot and secret-pattern test passed. New multi-file ZIPs include factory.json, .env.example, .gitignore and DEPLOY.md. Home accepts an extracted snapshot, not arbitrary archives. The test compared all files and validated restored source. The snapshot carries project instructions and should be private. Runtime data and sessions are excluded. Pattern checks cannot identify every possible secret. Node and SQLite apps require persistent hosting. No generated app was automatically published.
