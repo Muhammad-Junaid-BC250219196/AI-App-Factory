@@ -475,35 +475,38 @@ function App() {
           {p.target}
           <ChevronRight />
         </button>
-        {!browserOnly && !viewer && page === "Projects" && (
-          <div className="row">
-            <button
-              onClick={attempt(async () => {
-                const title = window.prompt("Project name", p.title);
-                if (title?.trim()) await action("rename/" + p.id, { title });
-              })}
-            >
-              Rename
-            </button>
-            <button onClick={attempt(() => action("duplicate/" + p.id, {}))}>
-              Duplicate
-            </button>
-            {u.role === "Owner" && (
+        {!browserOnly &&
+          !viewer &&
+          u.allow_manage !== false &&
+          page === "Projects" && (
+            <div className="row">
               <button
                 onClick={attempt(async () => {
-                  if (
-                    window.confirm(
-                      "Remove this project from the workspace? Versions are retained for recovery.",
-                    )
-                  )
-                    await action("delete/" + p.id, {});
+                  const title = window.prompt("Project name", p.title);
+                  if (title?.trim()) await action("rename/" + p.id, { title });
                 })}
               >
-                Delete
+                Rename
               </button>
-            )}
-          </div>
-        )}
+              <button onClick={attempt(() => action("duplicate/" + p.id, {}))}>
+                Duplicate
+              </button>
+              {u.role === "Owner" && (
+                <button
+                  onClick={attempt(async () => {
+                    if (
+                      window.confirm(
+                        "Remove this project from the workspace? Versions are retained for recovery.",
+                      )
+                    )
+                      await action("delete/" + p.id, {});
+                  })}
+                >
+                  Delete
+                </button>
+              )}
+            </div>
+          )}
       </div>
     ));
   let username = u.email?.split("@")[0] || "Guest";
@@ -794,9 +797,11 @@ function App() {
                 <h3>Members</h3>
                 {d.members.map((m) => (
                   <div className="item" key={m.uid}>
-                    {m.email || "Guest"} · {m.role}
+                    {m.email || "Guest"} ·{" "}
+                    {m.role_label ? m.role_label + " (" + m.role + ")" : m.role}
                     {["Owner", "Administrator"].includes(u.role) &&
-                      m.role !== "Owner" && (
+                      m.role !== "Owner" &&
+                      (u.role === "Owner" || m.role !== "Administrator") && (
                         <button onClick={attempt(() => action("remove", m))}>
                           Remove
                         </button>
@@ -818,7 +823,25 @@ function App() {
                         <option>Viewer</option>
                         <option>Developer</option>
                         <option>Designer</option>
+                        <option>Custom</option>
                         {u.role === "Owner" && <option>Administrator</option>}
+                      </select>
+                      <input
+                        name="label"
+                        maxLength={40}
+                        placeholder="Custom role name"
+                        aria-label="Custom role name"
+                      />
+                      <select name="scope" aria-label="Custom role permissions">
+                        <option value="read">Custom · Read only</option>
+                        <option value="edit">Edit locally</option>
+                        <option value="organize">
+                          Edit, rename and duplicate
+                        </option>
+                        <option value="generate">Edit, AI and sandbox</option>
+                        <option value="full">
+                          Edit, AI, sandbox and organize
+                        </option>
                       </select>
                     </>,
                     "Grant access",

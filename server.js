@@ -94,7 +94,7 @@ app.use(
       req.headers.cookie?.match(/(?:^|; )factory=([a-f0-9]+)/)?.[1] || "",
     );
     let [u] = await q(
-      "select uid,s.org,email,role,plan,builds from sessions s join members using(uid,org) join users on users.id=s.uid join orgs on orgs.id=org join plans on name=plan where hash=$1 and expires>now() and not disabled",
+      "select uid,s.org,email,role,role_label,allow_ai,allow_manage,plan,builds from sessions s join members using(uid,org) join users on users.id=s.uid join orgs on orgs.id=org join plans on name=plan where hash=$1 and expires>now() and not disabled",
       req.key,
     );
     if (u) {
@@ -249,17 +249,31 @@ app.post("/api/:action{/:pid}", async (req, res) => {
         [
           "Developer",
           "Designer",
+          "Custom",
           "Viewer",
           ...(owner ? ["Administrator"] : []),
         ].includes(b.role),
     );
+    const custom = b.role === "Custom",
+      label = custom ? String(b.label || "").trim() : null;
+    if (custom)
+      requireThat(
+        label &&
+          label.length <= 40 &&
+          ["read", "edit", "organize", "generate", "full"].includes(b.scope),
+        "Enter a custom role and select access",
+        400,
+      );
     let [m] = await q("select id from users where email=$1", email);
     requireThat(m, "Account must register first", 400);
     await q(
-      "insert into members values($1,$2,$3) on conflict(org,uid) do update set role=excluded.role where members.role not in ('Owner','Administrator')",
+      "insert into members(org,uid,role,role_label,allow_ai,allow_manage) values($1,$2,$3,$4,$5,$6) on conflict(org,uid) do update set role=excluded.role,role_label=excluded.role_label,allow_ai=excluded.allow_ai,allow_manage=excluded.allow_manage where members.role not in ('Owner','Administrator')",
       org,
       m.id,
-      b.role,
+      custom ? (b.scope === "read" ? "Viewer" : "Developer") : b.role,
+      label,
+      !custom || ["generate", "full"].includes(b.scope),
+      !custom || ["organize", "full"].includes(b.scope),
     );
   } else if (a === "remove") {
     requireThat(manager);
@@ -358,6 +372,7 @@ app.post("/api/:action{/:pid}", async (req, res) => {
         ).length,
       );
     if (pid && ["rename", "duplicate", "delete"].includes(a)) {
+      requireThat(u.allow_manage);
       const title = String(b.title || "").trim();
       if (a === "rename") {
         requireThat(
@@ -425,6 +440,7 @@ app.post("/api/:action{/:pid}", async (req, res) => {
         project,
       );
     else if (a === "build") {
+      if (b.ai || b.verify) requireThat(u.allow_ai);
       requireThat(
         typeof b.prompt === "string" &&
           b.prompt.trim() &&
@@ -531,11 +547,18 @@ app.get("/api/state", async (req, res) => {
     u,
     brand,
     sandbox: !!(
+      u.role !== "Viewer" &&
+      u.allow_ai &&
       settings.sandbox_enabled &&
       (env.VERCEL === "1" || env.VERCEL_OIDC_TOKEN) &&
       u.email
     ),
-    ai: settings.enabled && !!configured() && !!u.email,
+    ai:
+      u.role !== "Viewer" &&
+      u.allow_ai &&
+      settings.enabled &&
+      !!configured() &&
+      !!u.email,
     modelBudget: {
       spent: budget.spent,
       limit: settings.budget || Number(env.AI_MONTHLY_TOKENS || 200000),
@@ -551,7 +574,7 @@ app.get("/api/state", async (req, res) => {
       o,
     ),
     members: await q(
-      "select uid,email,role from members join users on users.id=uid where org=$1",
+      "select uid,email,role,role_label,allow_manage,allow_ai from members join users on users.id=uid where org=$1",
       o,
     ),
     orgs: await q("select org,role from members where uid=$1", u.uid),
@@ -636,11 +659,12 @@ async function worker(project = null) {
     if (job)
       try {
         let [ctx] = await q(
-          "select target,email,(select source from versions v join jobs j using(id) where project=p.id order by j.created desc limit 1) source from projects p join members m on m.org=p.org join users u on u.id=m.uid where p.id=$1 and p.deleted_at is null and m.uid=$2 and not disabled and role<>'Viewer'",
+          "select target,email,m.allow_ai,(select source from versions v join jobs j using(id) where project=p.id order by j.created desc limit 1) source from projects p join members m on m.org=p.org join users u on u.id=m.uid where p.id=$1 and p.deleted_at is null and m.uid=$2 and not disabled and role<>'Viewer'",
           job.project,
           job.uid,
         );
-        if (!ctx) throw Error("Permission revoked");
+        if (!ctx || ((job.use_ai || job.run_checks) && !ctx.allow_ai))
+          throw Error("Permission revoked");
         await q(
           "insert into project_logs(job,stage,message) values($1,'generation', $2)",
           job.id,
@@ -709,6 +733,13 @@ async function worker(project = null) {
           String(report).slice(0, 500),
         );
         await tx(async (run) => {
+          const [access] = await run(
+            "select m.allow_ai from members m join projects p on p.org=m.org join users u on u.id=m.uid where m.uid=$1 and p.id=$2 and p.deleted_at is null and m.role<>'Viewer' and not u.disabled for share of m,p,u",
+            job.uid,
+            job.project,
+          );
+          if (!access || ((job.use_ai || job.run_checks) && !access.allow_ai))
+            throw Error("Permission revoked");
           if (
             (
               await run(

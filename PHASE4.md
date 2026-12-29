@@ -24,3 +24,7 @@ On the live stage 2 CRM, Help changed only src/app.js and opened after the sandb
 ## 4. Provider limits
 
 core/limits.js separates hard quota responses from retryable rate limits, supports numeric/date Retry-After and backs off on temporary failures. No automatic purchase or extra provider credentials. An isolated fallback test initially inherited missing setup from a different test. After giving it explicit offline configuration, both fallback and delay tests passed. These are contract tests. No live alternate provider claim.
+
+## 5. Team permissions
+
+Added role_label, allow_ai and allow_manage to members without changing existing grants. A custom grant names an access profile for a specific member. These are not centrally managed reusable role objects. Owners and Administrators can assign scoped profiles. Editor permissions and session membership are rechecked at job completion. The build and 8 integration tests passed with a custom editor denied rename, AI and membership changes and a coordinator allowed rename. Separate disposable PostgreSQL passed registration, restoration, isolation, recovery and revocation.

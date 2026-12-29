@@ -41,3 +41,6 @@ alter table ai_settings add column if not exists sandbox_enabled boolean not nul
 alter table jobs add column if not exists run_checks boolean not null default false;
 alter table jobs add column if not exists preview jsonb;
 create index if not exists logs_by_stage on project_logs(stage,created);
+alter table members add column if not exists role_label text;
+alter table members add column if not exists allow_ai boolean not null default true;
+alter table members add column if not exists allow_manage boolean not null default true;

@@ -89,6 +89,27 @@ test("Factory integration", async (t) => {
       assert.equal((await b("project/" + pid))[0].id, ver);
       await b("build/" + pid, { prompt: "x" }, 403);
       await b("plan", { name: "Free", builds: 100 }, 403);
+      await a("member", {
+        role: "Custom",
+        label: "Reviewer",
+        scope: "edit",
+        email: "viewer@test.example",
+      });
+      assert.equal((await b("state")).u.role_label, "Reviewer");
+      await b("rename/" + pid, { title: "Changes" }, 403);
+      await b("build/" + pid, { prompt: "AI request", ai: true }, 403);
+      await b(
+        "member",
+        { role: "Administrator", email: "viewer@test.example" },
+        403,
+      );
+      await a("member", {
+        role: "Custom",
+        label: "Coordinator",
+        scope: "organize",
+        email: "viewer@test.example",
+      });
+      await b("rename/" + pid, { title: "Reviewed" });
       await a("remove", { uid: (await b("state")).u.uid });
       await b("project/" + pid, null, 401);
     },
