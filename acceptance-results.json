@@ -89,6 +89,7 @@
       "Generated, validated and unpacked ZIP",
       "Installed dependencies",
       "Compiled",
+      "Static deploy preflight validated production assets",
       "Started exported runtime",
       "Braking reduces speed",
       "Outer fence collision constrains vehicle position",

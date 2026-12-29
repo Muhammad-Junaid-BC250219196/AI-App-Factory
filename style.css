@@ -661,3 +661,8 @@ details {
 .quality p {
   overflow-wrap: anywhere;
 }
+.guide{border:1px solid currentColor;border-color:color-mix(in srgb,currentColor 16%,transparent);padding:16px 20px;border-radius:16px;margin:0 0 20px}
+.guide summary{font-weight:600;cursor:pointer}
+.guide .row{flex-wrap:wrap}
+.guide button{border:1px solid currentColor;padding:8px 12px;border-radius:10px}
+.quality pre{overflow:auto;max-height:22rem;white-space:pre-wrap;overflow-wrap:anywhere}

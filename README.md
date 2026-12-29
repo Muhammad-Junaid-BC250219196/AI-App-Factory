@@ -1,5 +1,7 @@
 # AI App Factory · engineering handoff
 
+[Current setup, onboarding, security and recovery guide](OPERATIONS.md)
+
 [Phase 4 audit, generation workflow and verification](PHASE4.md)
 
 [Phase 3 sandbox, automated repair and verification guide](PHASE3.md)

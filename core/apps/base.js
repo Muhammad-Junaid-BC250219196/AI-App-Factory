@@ -83,7 +83,8 @@ const authScreen = () => {
         '<label>Access<select name="mode"><option>Sign in</option><option>Register</option></select></label>',
       "Continue",
     ) +
-    "</div>";
+    "</div>" +
+    action("account-reset", "Use a recovery code");
 };
 async function api(path, body, owner = false) {
   if (preview)
@@ -122,7 +123,10 @@ async function start(app) {
     $("nav").innerHTML =
       app.pages
         .map((x) => action("nav", x, x, x === screen ? "active" : ""))
-        .join("") + (token ? action("logout", "Sign out") : "");
+        .join("") +
+      (token
+        ? action("account-code", "Recovery code") + action("logout", "Sign out")
+        : "");
     if (!preview && !token && app.private?.includes(screen)) {
       authScreen();
       return;
@@ -151,6 +155,25 @@ async function start(app) {
     guard(async () => {
       if (a === "nav") return app.navigate ? app.navigate(v, go) : go(v);
       if (a === "theme") return document.body.classList.toggle("night");
+      if (a === "account-code") {
+        main.innerHTML = form(
+          "account-code",
+          input("Current password", "password", "password"),
+          "Generate one-time code",
+        );
+        return;
+      }
+      if (a === "account-reset") {
+        main.innerHTML =
+          form(
+            "account-reset",
+            input("Email", "email", "email") +
+              input("Recovery code", "code", "password") +
+              input("New password", "password", "password"),
+            "Change password",
+          ) + action("nav", "Back", screen);
+        return;
+      }
       if (a === "logout") {
         await api("logout", {});
         sessionStorage.removeItem("session");
@@ -167,6 +190,23 @@ async function start(app) {
     if (f.querySelector("button").disabled) return;
     f.querySelector("button").disabled = true;
     guard(async () => {
+      if (f.dataset.form === "account-code") {
+        const dataOut = await api("account/recovery", data);
+        main.innerHTML =
+          "<article>Save privately. Expires in 30 days. Previous codes are invalid.<p style='overflow-wrap:anywhere'>" +
+          text(dataOut.code) +
+          "</p></article>" +
+          action("nav", "Done", screen);
+        return;
+      }
+      if (f.dataset.form === "account-reset") {
+        await api("account/reset", data);
+        sessionStorage.removeItem("session");
+        token = "";
+        authScreen();
+        report("Password changed. Sign in again.");
+        return;
+      }
       if (f.dataset.form === "auth") {
         let user = await api("auth", {
           ...data,

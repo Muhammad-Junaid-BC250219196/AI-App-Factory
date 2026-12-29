@@ -215,6 +215,11 @@ function App() {
   }
   async function action(a, b) {
     let r = await api(a, b);
+    if (r.invite)
+      window.prompt(
+        "Share privately with the recipient. Single use, expires in 48 hours. No email was sent.",
+        r.invite,
+      );
     if (r.code)
       window.prompt(
         "Save this one-time recovery code in your password manager. Older codes are now invalid.",
@@ -363,19 +368,27 @@ function App() {
       <div className="row">
         <label
           className="icon"
-          title="Import HTML or factory.json from an extracted ZIP"
+          title="Import a Factory ZIP, factory.json or HTML"
         >
           <Paperclip />
           <input
             hidden
             type="file"
-            accept=".html,.json"
+            accept=".html,.json,.zip"
             onChange={attempt(async (e) => {
               let f = e.target.files[0];
               if (f) {
-                if (f.size > 150000) throw Error("Maximum 150 KB");
-                const raw = await f.text();
-                if (/\.json$/i.test(f.name)) {
+                const zipped = /\.zip$/i.test(f.name);
+                if (f.size > (zipped ? 1048576 : 500000))
+                  throw Error("Maximum 1 MB ZIP or 500 KB text");
+                const raw = zipped
+                  ? (await import("./core/archive.js")).readArchive(
+                      new Uint8Array(await f.arrayBuffer()),
+                    )
+                  : await f.text();
+                if (raw.length > 150000)
+                  throw Error("Maximum 150,000 source characters");
+                if (zipped || /\.json$/i.test(f.name)) {
                   if (studio)
                     throw Error(
                       "Import from Home to create a separate project.",
@@ -690,6 +703,53 @@ function App() {
                   View all <ChevronRight size={15} />
                 </button>
               </div>
+              {!d.projects.length && (
+                <details className="guide">
+                  <summary>Build your first app</summary>
+                  <p>
+                    Choose a starting point or describe your users, data and
+                    workflow. Register to access Custom AI when available. Use
+                    test data in previews.
+                  </p>
+                  <p>
+                    Check Quality for test results. Export saves your project
+                    files. Temporary preview data expires separately.
+                  </p>
+                  <div className="row">
+                    {[
+                      [
+                        "Sales workspace",
+                        "Build a CRM with contacts, companies, leads, deals and tasks",
+                      ],
+                      [
+                        "Expo journal",
+                        "Build an Expo mobile journal for Android and iOS",
+                      ],
+                      [
+                        "Two-player game",
+                        "Build a 2D multiplayer star relay game",
+                      ],
+                    ].map(([name, idea]) => (
+                      <button
+                        key={name}
+                        onClick={() => {
+                          type(idea);
+                          platform(
+                            name === "Expo journal"
+                              ? "Mobile"
+                              : name === "Two-player game"
+                                ? "Game"
+                                : "Web",
+                          );
+                          field.current?.focus();
+                        }}
+                      >
+                        {name}
+                      </button>
+                    ))}
+                  </div>
+                </details>
+              )}
               {gallery}
               {projects.length > 0 && (
                 <>
@@ -739,8 +799,8 @@ function App() {
                 </select>
                 {!browserOnly && !viewer && (
                   <p>
-                    To import a project, extract its ZIP and attach factory.json
-                    on Home.
+                    To import a project, attach a Factory ZIP or factory.json on
+                    Home.
                   </p>
                 )}
                 {projects.length ? projects : <p>No matching projects</p>}
@@ -834,9 +894,85 @@ function App() {
                     onClick={attempt(() => action("switch", m))}
                   >
                     {m.org === u.org && <Check />}
-                    {m.org.slice(0, 8)} · {m.role}
+                    {m.display_name || m.org.slice(0, 8)} · {m.role}
                   </button>
                 ))}
+                {!browserOnly && u.email && (
+                  <>
+                    {u.role === "Owner" &&
+                      form(
+                        "orgname",
+                        <input
+                          required
+                          maxLength={70}
+                          name="name"
+                          placeholder="Workspace name"
+                        />,
+                        "Rename workspace",
+                      )}
+                    <details>
+                      <summary>Join with invitation code</summary>
+                      {form(
+                        "accept",
+                        <input
+                          required
+                          name="invite"
+                          type="password"
+                          placeholder="Invitation code"
+                        />,
+                        "Join workspace",
+                      )}
+                    </details>
+                    {["Owner", "Administrator"].includes(u.role) && (
+                      <>
+                        <details>
+                          <summary>Invite by private code</summary>
+                          <p>
+                            Share the code directly with the recipient. They
+                            must register with the same email and open Team.
+                          </p>
+                          {form(
+                            "invite",
+                            <>
+                              <input
+                                type="email"
+                                name="email"
+                                required
+                                placeholder="Recipient email"
+                              />
+                              <select name="role" aria-label="Invitation role">
+                                <option>Viewer</option>
+                                <option>Designer</option>
+                                <option>Developer</option>
+                              </select>
+                            </>,
+                            "Create invitation",
+                          )}
+                          {d.invites?.map((i) => (
+                            <p key={i.email}>
+                              {i.email} · {i.role}{" "}
+                              <button
+                                onClick={attempt(() =>
+                                  action("revoke", { email: i.email }),
+                                )}
+                              >
+                                Revoke
+                              </button>
+                            </p>
+                          ))}
+                        </details>
+                        <details>
+                          <summary>Recent workspace events</summary>
+                          {d.activity?.map((e, i) => (
+                            <p key={i}>
+                              {new Date(e.created).toLocaleString()} · {e.event}
+                            </p>
+                          ))}
+                        </details>
+                      </>
+                    )}
+                  </>
+                )}
                 <h3>Members</h3>
                 {d.members.map((m) => (
                   <div className="item" key={m.uid}>

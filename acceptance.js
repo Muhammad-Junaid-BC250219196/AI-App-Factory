@@ -110,6 +110,14 @@ for (const [kind, prompt] of Object.entries(cases)) {
       stdio: "pipe",
     });
     pass("Compiled");
+    if (kind === "racing") {
+      execFileSync(process.execPath, ["deploy-static.mjs", "check"], {
+        cwd,
+        env,
+        timeout: 10000,
+      });
+      pass("Static deploy preflight validated production assets");
+    }
     const launch = async () => {
       child = spawn(
         process.execPath,

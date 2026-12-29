@@ -41,6 +41,30 @@ export function routes({ app, db, str, valid, auth, owner }) {
         .run(str(name), str(category), price, stock).lastInsertRowid,
     });
   });
+  app.get("/api/customers", owner, (_req, res) =>
+    res.json(
+      db
+        .prepare(
+          "SELECT email,COUNT(o.id) AS orders,COALESCE(SUM(total),0) AS spent FROM users u JOIN orders o ON o.uid=u.id GROUP BY u.id ORDER BY spent DESC LIMIT 200",
+        )
+        .all(),
+    ),
+  );
+  app.post("/api/stock", owner, (req, res) => {
+    const { id, stock, previous } = req.body;
+    valid(
+      Number.isInteger(stock) && stock >= 0 && stock <= 100000,
+      "Invalid stock",
+    );
+    valid(
+      db
+        .prepare("UPDATE products SET stock=? WHERE id=? AND stock=?")
+        .run(stock, id, previous).changes,
+      "Stock changed. Reload inventory.",
+      409,
+    );
+    res.json({ ok: true });
+  });
   app.get("/api/orders", auth, (req, res) =>
     res.json(
       db

@@ -1,5 +1,16 @@
 import { requirements } from "./requirements.js";
 export const domains = {
+  arena: {
+    name: "Star Relay",
+    design: "Night grid and numbered players",
+    features: [
+      "2D arcade",
+      "Four-player rooms",
+      "Server scoring",
+      "Keyboard and touch",
+      "Level sound",
+    ],
+  },
   business: {
     name: "Form & Field",
     design: "Editorial studio • terracotta, linen and charcoal",
@@ -83,27 +94,35 @@ export function plan(prompt, target = "Web") {
   const game = /racing|racer|driving|car game|ریس/.test(p);
   const wants3d = /\b3d\b|open.world|realistic|drift|vehicle physics/.test(p);
   const kind =
-    game && wants3d
-      ? "racing"
-      : /\bcrm\b|sales pipeline|customer management/.test(p)
-        ? "crm"
-        : /\bai[- ]?(powered|application|app|assistant|chat)|model api|chatbot/.test(
-              p,
-            )
-          ? "assistant"
-          : /e-?commerce|store|shop/.test(p) &&
-              /categor|order|customer|account|professional|inventory/.test(p)
-            ? "commerce"
-            : /(?:dental|photography|cleaning|business|law firm|architecture) (site|website)|multi.page|agency website|portfolio|company website|contact form/.test(
+    /multiplayer|2d (?:arcade|game)|star relay/i.test(p) &&
+    !wants3d &&
+    !/open.world|unity|godot|unreal/.test(p)
+      ? "arena"
+      : /expo|react native/.test(p)
+        ? "mobile"
+        : game && wants3d
+          ? "racing"
+          : /\bcrm\b|sales pipeline|customer management/.test(p)
+            ? "crm"
+            : /\bai[- ]?(powered|application|app|assistant|chat)|model api|chatbot/.test(
                   p,
                 )
-              ? "business"
-              : !game &&
-                  !/booking|appointment|slot|casino/.test(p) &&
-                  (/mobile app|cross.platform|android|ios app/.test(p) ||
-                    target === "Mobile")
-                ? "mobile"
-                : "custom";
+              ? "assistant"
+              : /e-?commerce|store|shop/.test(p) &&
+                  /categor|order|customer|account|professional|inventory/.test(
+                    p,
+                  )
+                ? "commerce"
+                : /(?:dental|photography|cleaning|business|law firm|architecture) (site|website)|multi.page|agency website|portfolio|company website|contact form/.test(
+                      p,
+                    )
+                  ? "business"
+                  : !game &&
+                      !/booking|appointment|slot|casino/.test(p) &&
+                      (/mobile app|cross.platform|android|ios app/.test(p) ||
+                        target === "Mobile")
+                    ? "mobile"
+                    : "custom";
   const category =
     kind === "custom"
       ? /\berp\b/.test(p)
@@ -126,9 +145,15 @@ export function plan(prompt, target = "Web") {
           : "2D";
   const unsupported = [
     ...p.matchAll(
-      /\b(?:unity|unreal|godot|playcanvas|babylon(?:\.js)?|next\.js|nextjs|react(?: native)?|angular|vue|nuxt|django|nestjs|fastapi|python|flutter|expo|native android|native ios|supabase|firebase|postgres(?:ql)?|mysql|mongodb|multiplayer|open.world|4d|photorealistic|realistic|erp)\b/g,
+      /\b(?:unity|unreal|godot|playcanvas|babylon(?:\.js)?|next\.js|nextjs|react(?: native)?|angular|vue|nuxt|django|nestjs|fastapi|python|flutter|expo|native android|native ios|supabase|firebase|postgres(?:ql)?|mysql|mongodb|multiplayer|open.world|4d|photorealistic|realistic)\b/g,
     ),
-  ].map((m) => m[0]);
+  ]
+    .map((m) => m[0])
+    .filter(
+      (k) =>
+        !(kind === "arena" && k === "multiplayer") &&
+        !(kind === "mobile" && ["react native", "expo"].includes(k)),
+    );
   if (kind === "custom" && wants3d)
     unsupported.push("3D outside the driving adapter");
   const pending = [
@@ -136,6 +161,16 @@ export function plan(prompt, target = "Web") {
       /\b(?:stripe|paypal|payments?|oauth|sso|push notifications?|uploads?|sms|email delivery|multi.tenant|websocket|invoices?|shipping|taxes|refunds?|subscriptions?|leaderboards?|teams?|chat rooms?)\b/g,
     ),
   ].map((m) => m[0]);
+  if (
+    /\berp\b|accounting|hospital administration|clinic administration/i.test(p)
+  )
+    pending.push(
+      "Administrative records only. No certified finance, payroll, stock ledger or medical data compliance.",
+    );
+  if (kind === "arena")
+    pending.push(
+      "Single server grid collection game with short polling. Other gameplay requires custom development.",
+    );
   if (kind === "mobile") pending.push("Native build and device tests");
   if (kind === "assistant")
     pending.push("Live model verification requires MODEL_KEY");

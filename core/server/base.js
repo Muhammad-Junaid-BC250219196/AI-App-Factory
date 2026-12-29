@@ -24,7 +24,16 @@ function str(s, max = 120) {
 app.disable("x-powered-by");
 app.use(
   "/api",
-  rateLimit({ limit: 120, windowMs: 60000 }),
+  rateLimit({
+    limit: 120,
+    skip: (req) => req.path === "/arena",
+    windowMs: 60000,
+  }),
+  rateLimit({
+    limit: 1500,
+    windowMs: 60000,
+    skip: (req) => req.path !== "/arena",
+  }),
   express.json({ limit: "32kb" }),
   (req, res, next) => {
     res.set("Cache-Control", "no-store");
@@ -105,6 +114,60 @@ const auth = (req, res, next) => {
   valid(req.user, "Sign in required", 401);
   next();
 };
+db.exec(
+  "CREATE TABLE IF NOT EXISTS recovery_codes(uid INTEGER PRIMARY KEY REFERENCES users, digest TEXT NOT NULL, expires INTEGER NOT NULL)",
+);
+const resetRate = rateLimit({ limit: 8, windowMs: 60000 });
+app.post("/api/account/recovery", resetRate, auth, async (req, res) => {
+  const user = db.prepare("SELECT * FROM users WHERE id=?").get(req.user.id);
+  valid(
+    typeof req.body.password === "string" && req.body.password.length <= 256,
+    "Invalid password",
+  );
+  const key = await derive(req.body.password, user.salt, 64);
+  valid(timingSafeEqual(user.password, key), "Invalid credentials", 403);
+  const code = randomBytes(32).toString("hex");
+  const changed = db
+    .prepare(
+      "INSERT OR REPLACE INTO recovery_codes SELECT id,?,? FROM users WHERE id=? AND salt=?",
+    )
+    .run(hash(code), Date.now() + 30 * 86400000, user.id, user.salt);
+  valid(changed.changes, "Sign in again", 403);
+  res.json({ code });
+});
+app.post("/api/account/reset", resetRate, async (req, res) => {
+  const email = str(req.body.email, 254).toLowerCase(),
+    password = req.body.password;
+  valid(
+    typeof password === "string" &&
+      password.length >= 10 &&
+      password.length <= 256,
+    "Use 10 to 256 characters",
+  );
+  const digest = hash(str(req.body.code, 64)),
+    salt = randomBytes(16).toString("hex"),
+    key = await derive(password, salt, 64);
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    const found = db
+      .prepare(
+        "DELETE FROM recovery_codes WHERE digest=? AND expires>? AND uid=(SELECT id FROM users WHERE email=?) RETURNING uid",
+      )
+      .get(digest, Date.now(), email);
+    valid(found, "Invalid or expired recovery code", 403);
+    db.prepare("UPDATE users SET password=?,salt=? WHERE id=?").run(
+      key,
+      salt,
+      found.uid,
+    );
+    db.prepare("DELETE FROM sessions WHERE uid=?").run(found.uid);
+    db.exec("COMMIT");
+  } catch (e) {
+    db.exec("ROLLBACK");
+    throw e;
+  }
+  res.json({ ok: true });
+});
 routes({ app, db, valid, str, auth, owner });
 app.use(express.static("dist"));
 app.use((req, res) => res.status(404).json({ error: "Route unavailable" }));

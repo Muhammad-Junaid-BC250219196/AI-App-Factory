@@ -1,0 +1,3 @@
+# Expo journal client
+
+This optional Android and iOS client uses the exported journal server. Deploy the server on an isolated HTTPS host with persistent storage. Copy .env.example to .env and specify its HTTPS origin. Never put a private key in an EXPO_PUBLIC variable. Sessions stay in memory. Run npm install, npm test, then npm start. Use npm run bundle to export Android and iOS JavaScript. Use npm run android with Android Studio or npm run ios on macOS with Xcode. Replace the package identifier before signing. App-store accounts and signing are separate. If you changed the API contract, update api.mjs and App.js before building.

@@ -10,8 +10,10 @@ const read = (path) =>
 const kinds = Object.keys(domains);
 export const trusted = [
   read("apps/base.js"),
+  read("apps/base-v4.js"),
   read("apps/racing-v2.js"),
   read("apps/commerce-v3.js"),
+  read("apps/commerce-v4.js"),
   ...kinds.filter((k) => k !== "custom").map((k) => read("apps/" + k + ".js")),
 ];
 const escape = (s) =>
@@ -91,6 +93,8 @@ function release(s, f) {
         "Configure MODEL_KEY on the server. Optional MODEL_NAME and MODEL_URL select an HTTPS chat-completions service. Set spending limits at the provider before opening registration.",
       mobile:
         "Set the API meta tag in src/index.html to your backend HTTPS origin for native builds. Set APP_ORIGIN on the server to the exact Capacitor webview origin. Rebuild, then run npx cap add android or npx cap add ios and npx cap sync. Use Android Studio or Xcode to sign and test.",
+      arena:
+        "Use one running server. Players register separately and enter the same private room code. Rooms expire on disconnect.",
       racing:
         "Serve dist as static files. WebGL 2 required. Use WASD, Space to drift, C to switch camera or touch buttons. A circuit game with arcade vehicle dynamics, not an open world simulator.",
     }[s.kind];
@@ -180,6 +184,15 @@ export function validate(doc) {
     JSON.stringify(doc).length > 149000
   )
     throw Error("Invalid project or project exceeds 149 KB");
+  if (
+    f["migration.sql"] &&
+    /\b(?:DROP\s+(?:TABLE|INDEX|VIEW|TRIGGER)|TRUNCATE|ATTACH|DETACH|VACUUM\s+INTO|DELETE\s+FROM|ALTER\s+TABLE[^;]*?DROP\s+COLUMN)\b/i.test(
+      f["migration.sql"],
+    )
+  )
+    throw Error(
+      "migration.sql: destructive or external database operations require manual review outside Factory",
+    );
   const k = doc.spec.kind;
   for (const p of [
     "src/index.html",
@@ -323,7 +336,7 @@ export async function pipeline(j) {
   if (!doc && s.kind === "custom" && !(j.use_ai && j.email && configured()))
     return;
   const ai = j.use_ai && j.email && configured();
-  if (!doc && ai && !["racing", "mobile"].includes(s.kind)) {
+  if (!doc && ai && !["racing", "mobile", "arena"].includes(s.kind)) {
     s.aiCustom = true;
     if (s.kind !== "business") s.kind = "custom";
     s.features = [];
@@ -350,7 +363,20 @@ export async function pipeline(j) {
     const color = p.match(
       /#[0-9a-f]{6}|\b(?:teal|orange|blue|green|pink|purple|red|black)\b/i,
     )?.[0];
-    if (
+    const field = p
+      .trim()
+      .match(
+        /^add (?:a |an )?([\p{L}\p{N} -]{1,40}) field to ([\p{L} -]{1,40})[.!]?$/iu,
+      );
+    if (field && ["crm", "saas"].includes(s.adapter)) {
+      changed = extendRecords(doc, field[1], field[2]);
+      summary =
+        "Added " +
+        field[1] +
+        " to " +
+        field[2] +
+        " using existing record attributes";
+    } else if (
       ai &&
       ["crm", "saas"].includes(s.adapter) &&
       /^add (?:a |an )?[\p{L} -]{1,40} (?:records? |crud )?module[.!]?$/iu.test(
@@ -383,6 +409,13 @@ export async function pipeline(j) {
       throw Error(
         "This revision requires AI access. Try changing the accent or improving mobile responsiveness, or edit an individual file.",
       );
+  }
+  if (!j.source && s.kind === "arena") {
+    validate(doc);
+    return [
+      JSON.stringify(doc),
+      "2D Star Relay engine · deterministic room server and game client. No model call. Start the server to play.",
+    ];
   }
   if (j.use_ai && j.email && configured() && !changed.length) {
     const moduleKind = !j.source && s.aiCustom && adapter(j.prompt);

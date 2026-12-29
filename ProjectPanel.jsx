@@ -77,7 +77,7 @@ export default function ProjectPanel({
       clearTimeout(timer);
       window.removeEventListener("message", event);
     };
-  }, [serial, draft]);
+  }, [serial, draft, remote]);
   const changed = original !== draft;
   const update = (path, value) =>
     edit(JSON.stringify({ ...doc, files: { ...files, [path]: value } }));
@@ -128,9 +128,20 @@ export default function ProjectPanel({
             />
           </label>
         </div>
-        <small role="status">{status}</small>
+        <small role="status">
+          {remote
+            ? changed
+              ? "Saved preview · rebuild to apply edits"
+              : status +
+                " · temporary until " +
+                new Date(preview.expires).toLocaleTimeString()
+            : preview
+              ? "Preview expired · Build & test starts a fresh database"
+              : status}
+        </small>
         {remote ? (
           <iframe
+            ref={ref}
             title="App preview"
             sandbox="allow-scripts allow-forms allow-same-origin"
             referrerPolicy="no-referrer"
@@ -281,6 +292,20 @@ export default function ProjectPanel({
           </article>
           <article>
             <h3>Deployment · {s.deployment}</h3>
+            <p>
+              {changed
+                ? "Save and test changes before export."
+                : preview
+                  ? "Last sandbox build passed. Review the exported code and hosting settings."
+                  : "No server build evidence for this version."}
+            </p>
+            <p>
+              {s.kind === "racing"
+                ? "Static site · Run node deploy-static.mjs check after building the ZIP."
+                : s.kind === "mobile"
+                  ? "The ZIP includes an Expo journal client in native/. Use your own HTTPS notes API."
+                  : "Use a persistent SQLite host with HTTPS. Back up the database before migrations."}
+            </p>
             <pre>{files["README.md"]}</pre>
           </article>
         </div>

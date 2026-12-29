@@ -84,7 +84,19 @@ test("Factory integration", async (t) => {
       ver = v.id;
       await b("project/" + pid, null, 403);
       await b("build/" + pid, { prompt: "change" }, 403);
-      await a("member", { role: "Viewer", email: "viewer@test.example" });
+      await a("orgname", { name: "Research" });
+      const invite = await a("invite", {
+        role: "Viewer",
+        email: "viewer@test.example",
+      });
+      assert.ok(invite.invite);
+      await a("accept", invite, 403);
+      await b("accept", invite);
+      await b("accept", invite, 403);
+      assert.ok(
+        (await b("state")).orgs.some((x) => x.display_name === "Research"),
+      );
+
       await b("switch", { org: (await a("state")).u.org });
       assert.equal((await b("project/" + pid))[0].id, ver);
       await b("build/" + pid, { prompt: "x" }, 403);

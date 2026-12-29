@@ -1,3 +1,4 @@
+import { nativeFiles } from "./core/native-export.js";
 import { decode } from "./core/format.js";
 import { validate } from "./core/pipeline.js";
 import { zipSync, strToU8 } from "fflate";
@@ -8,6 +9,12 @@ export function bundle(v) {
     const report = validate(doc);
     const entries = {
       ...doc.files,
+      ...(doc.spec.kind === "racing"
+        ? {
+            "deploy-static.mjs": readFileSync("core/deploy-static.mjs", "utf8"),
+          }
+        : {}),
+      ...(doc.spec.kind === "mobile" ? nativeFiles(doc.spec, doc.files) : {}),
       "project.json": JSON.stringify(doc.spec, null, 2),
       "factory.json": v.source,
       ".env.example":
@@ -19,7 +26,7 @@ export function bundle(v) {
       "DEPLOY.md":
         "Use Node 24. Review source first. Install with npm install and compile with npm run build. Set environment variables on the host before npm start. The server applies migration.sql on startup when present. Use one instance with a writable persistent DB_PATH and HTTPS. Never publish the repository root. Only dist contains browser assets. Keep factory.json private as it includes project instructions. Import it on Home to restore generated source without users, sessions or runtime data.\n" +
         (doc.spec.kind === "racing"
-          ? "This game can also be published as a static dist folder."
+          ? "Use node deploy-static.mjs check after building. Only on a trusted workstation, configure VERCEL_TEAM_ID, VERCEL_PROJECT_ID and VERCEL_TOKEN for a dedicated static project using framework Other. Never use the Factory project. Run node deploy-static.mjs history or node deploy-static.mjs deploy YOUR-STATIC-PROJECT-NAME. Review logs and roll back via the Vercel dashboard. Configure DNS and TLS using the Domains tab. Never put credentials in the project tree."
           : "For containers set HOST=0.0.0.0 behind an HTTPS reverse proxy. Do not rely on ephemeral serverless disk for SQLite. Use a unique random OWNER_KEY for merchant or inbox operations."),
       "checks.txt": report,
       "release.json": JSON.stringify({ version: v.id, project: v.project }),

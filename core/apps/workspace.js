@@ -2,6 +2,7 @@ const pages = ["Dashboard", ...model.modules, "Reports", "Team"];
 let space,
   rows = [],
   access,
+  usage,
   members,
   spaces,
   editing,
@@ -25,6 +26,14 @@ function listing() {
           text(r.name) +
           "</h3><p>" +
           text(r.notes) +
+          "</p>" +
+          (r.related ? "<p>Linked to " + text(r.related) + "</p>" : "") +
+          (r.due ? "<p>Due " + text(r.due) + "</p>" : "") +
+          Object.entries(JSON.parse(r.attributes || "{}"))
+            .filter(([, v]) => v)
+            .map(([k, v]) => "<p>" + text(k) + " · " + text(v) + "</p>")
+            .join("") +
+          "<p>" +
           "</p><strong>" +
           money(r.amount) +
           "</strong><p>" +
@@ -41,7 +50,7 @@ async function render(screen) {
   current = screen;
   spaces = await api("spaces");
   if (!spaces.some((s) => s.id === space)) space = spaces[0].id;
-  ({ rows, access, members } = await api("records?space=" + space));
+  ({ rows, access, members, usage } = await api("records?space=" + space));
   let html =
     '<div class="row"><select aria-label="Workspace" id="workspace">' +
     spaces
@@ -62,6 +71,19 @@ async function render(screen) {
     text(screen) +
     "</h1>";
   if (screen === "Dashboard" || screen === "Reports") {
+    const due = rows.filter(
+      (r) =>
+        r.due &&
+        r.due <= new Date().toISOString().slice(0, 10) &&
+        !["done", "closed", "won", "lost", "completed"].includes(
+          r.status.toLowerCase(),
+        ),
+    );
+    if (due.length)
+      html +=
+        "<article><h2>Due or overdue</h2>" +
+        due.map((r) => action("nav", r.name + " · " + r.due, r.kind)).join("") +
+        "</article>";
     html +=
       "<p>" +
       text(model.headline) +
@@ -103,6 +125,14 @@ async function render(screen) {
       "</article>" +
       form("space", input("Workspace name", "name"), "Create workspace") +
       "</div>";
+    html +=
+      "<p>Workspace records · " + usage.used + " / " + usage.capacity + "</p>";
+    if (access === "Owner")
+      html += form(
+        "limits",
+        input("Record limit", "capacity", "number", usage.capacity),
+        "Update limit",
+      );
     if (access === "Owner")
       html += form(
         "member",
@@ -113,6 +143,24 @@ async function render(screen) {
         "Update access",
       );
   } else {
+    if (screen === "Deals" || screen === "Leads")
+      html +=
+        '<div class="grid">' +
+        model.states
+          .map(
+            (s) =>
+              "<article><strong>" +
+              text(s) +
+              "</strong><p>" +
+              money(
+                rows
+                  .filter((r) => r.kind === screen && r.status === s)
+                  .reduce((v, r) => v + r.amount, 0),
+              ) +
+              "</p></article>",
+          )
+          .join("") +
+        "</div>";
     const r = editing?.kind === screen ? editing : null;
     if (access !== "Viewer")
       html +=
@@ -128,6 +176,36 @@ async function render(screen) {
               "number",
               (r?.amount || 0) / 100,
             ).replace('type="number"', 'type="number" min="0" step="0.01"') +
+            '<label>Link record<select name="linked"><option value="">None</option>' +
+            rows
+              .filter((o) => o.id !== r?.id)
+              .map(
+                (o) =>
+                  '<option value="' +
+                  o.id +
+                  '" ' +
+                  (r?.linked === o.id ? "selected" : "") +
+                  ">" +
+                  text(o.kind + " · " + o.name) +
+                  "</option>",
+              )
+              .join("") +
+            "</select></label>" +
+            '<label>Due date<input type="date" name="due" value="' +
+            text(r?.due) +
+            '"></label>' +
+            (model.fields[screen] || [])
+              .map(
+                (key, i) =>
+                  "<label>" +
+                  text(key) +
+                  '<input name="field' +
+                  i +
+                  '" maxlength="160" value="' +
+                  text(JSON.parse(r?.attributes || "{}")[key]) +
+                  '"></label>',
+              )
+              .join("") +
             '<label>Notes<textarea name="notes" maxlength="2000">' +
             text(r?.notes) +
             "</textarea></label>",
@@ -168,6 +246,8 @@ start({
   },
   async submit(id, d, go) {
     if (id === "space") space = (await api("spaces", d)).id;
+    if (id === "limits")
+      await api("limits", { space, capacity: Number(d.capacity) });
     if (id === "member") await api("members", { ...d, space });
     if (id === "record")
       await api("records", {

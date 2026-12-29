@@ -60,6 +60,7 @@ export function repairTarget(error, previous) {
 }
 export async function verifyJob(j, source, settings, log, runner) {
   const doc = JSON.parse(source);
+  const attempted = new Set();
   let repairs = 0,
     previous;
   for (;;) {
@@ -87,6 +88,15 @@ export async function verifyJob(j, source, settings, log, runner) {
       Date.now() > j.deadline - 40000
     )
       throw Error(error);
+    const signature = JSON.stringify([file, error.replace(/\s+/g, " ").trim()]);
+    if (attempted.has(signature))
+      throw Error(
+        "Repeated failure in " +
+          file +
+          ". Review the last diagnostic before retrying. " +
+          error.slice(0, 140),
+      );
+    attempted.add(signature);
     repairs++;
     await log("repair", "Attempt " + repairs + " · " + file + " · " + error);
     const before = doc.files[file];

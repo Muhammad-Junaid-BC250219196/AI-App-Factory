@@ -242,6 +242,52 @@ app.post("/api/:action{/:pid}", async (req, res) => {
         .length,
     );
     return session(req, res, uid, b.org);
+  } else if (a === "orgname") {
+    const name = String(b.name || "").trim();
+    requireThat(owner && u.email && name && name.length <= 70);
+    await q("update orgs set display_name=$1 where id=$2", name, org);
+  } else if (a === "invite") {
+    requireThat(
+      manager &&
+        u.email &&
+        email !== u.email &&
+        email.length <= 254 &&
+        /^\S+@\S+\.\S+$/.test(email) &&
+        ["Developer", "Viewer", "Designer"].includes(b.role),
+    );
+    const invite = randomBytes(32).toString("hex");
+    await q(
+      "insert into invitations values($1,$2,$3,$4,now()+interval '48 hours') on conflict(org,email) do update set digest=excluded.digest,role=excluded.role,expires=excluded.expires",
+      org,
+      email,
+      hash(invite),
+      b.role,
+    );
+    return res.json({ invite });
+  } else if (a === "revoke") {
+    requireThat(manager);
+    await q("delete from invitations where org=$1 and email=$2", org, email);
+  } else if (a === "accept") {
+    requireThat(u.email && /^[0-9a-f]{64}$/.test(b.invite));
+    await tx(async (run) => {
+      const [inv] = await run(
+        "delete from invitations where digest=$1 and email=$2 and expires>now() returning org,role",
+        hash(b.invite),
+        u.email,
+      );
+      requireThat(inv, "Invitation invalid or expired");
+      await run(
+        "insert into members(org,uid,role) values($1,$2,$3) on conflict do nothing",
+        inv.org,
+        uid,
+        inv.role,
+      );
+      await run(
+        "insert into audit(uid,org,event) values($1,$2,'joined')",
+        uid,
+        inv.org,
+      );
+    });
   } else if (a === "member") {
     requireThat(
       manager &&
@@ -277,12 +323,22 @@ app.post("/api/:action{/:pid}", async (req, res) => {
     );
   } else if (a === "remove") {
     requireThat(manager);
-    await q(
-      "delete from members where org=$1 and uid=$2 and role<>'Owner' and (role<>'Administrator' or $3)",
-      org,
-      b.uid,
-      owner,
-    );
+    await tx(async (run) => {
+      const removed = await run(
+        "delete from members where org=$1 and uid=$2 and role<>'Owner' and (role<>'Administrator' or $3) returning uid",
+        org,
+        b.uid,
+        owner,
+      );
+      if (removed.length) {
+        await run("delete from sessions where org=$1 and uid=$2", org, b.uid);
+        await run(
+          "delete from invitations where org=$1 and email=(select email from users where id=$2)",
+          org,
+          b.uid,
+        );
+      }
+    });
   } else if (a === "models") {
     requireThat(root);
     const model = (x) => {
@@ -577,7 +633,22 @@ app.get("/api/state", async (req, res) => {
       "select uid,email,role,role_label,allow_manage,allow_ai from members join users on users.id=uid where org=$1",
       o,
     ),
-    orgs: await q("select org,role from members where uid=$1", u.uid),
+    orgs: await q(
+      "select org,role,display_name from members join orgs on orgs.id=org where uid=$1",
+      u.uid,
+    ),
+    invites: ["Administrator", "Owner"].includes(u.role)
+      ? await q(
+          "select email,role,expires from invitations where org=$1 and expires>now()",
+          o,
+        )
+      : [],
+    activity: ["Administrator", "Owner"].includes(u.role)
+      ? await q(
+          "select event,created from audit where org=$1 order by created desc limit 15",
+          o,
+        )
+      : [],
     plans: await q(
       "select name,builds,price is not null purchasable from plans",
     ),

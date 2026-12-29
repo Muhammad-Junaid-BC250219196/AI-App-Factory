@@ -98,6 +98,36 @@ start({
             input("Units available", "stock", "number"),
           "Add product",
         ) +
+        "<h2>Inventory</h2>" +
+        products
+          .map((p) =>
+            form(
+              "stock",
+              '<input type="hidden" name="id" value="' +
+                Number(p.id) +
+                '"><input type="hidden" name="previous" value="' +
+                Number(p.stock) +
+                '">' +
+                input(text(p.name), "stock", "number", Number(p.stock)),
+              "Update stock",
+            ),
+          )
+          .join("") +
+        (!preview
+          ? "<h2>Customers</h2>" +
+            (await api("customers", null, true))
+              .map(
+                (c) =>
+                  "<p>" +
+                  text(c.email) +
+                  " · " +
+                  c.orders +
+                  " orders · " +
+                  money(c.spent) +
+                  "</p>",
+              )
+              .join("")
+          : "") +
         "<h2>Fulfilment</h2>" +
         orderList(preview ? orders : await api("fulfil", null, true), true);
     } else if (x === "Orders")
@@ -178,6 +208,22 @@ start({
         ownerKey = "";
         throw e;
       }
+    }
+    if (id === "stock") {
+      if (preview)
+        products.find((p) => p.id === Number(d.id)).stock = Number(d.stock);
+      else
+        await api(
+          "stock",
+          {
+            id: Number(d.id),
+            stock: Number(d.stock),
+            previous: Number(d.previous),
+          },
+          true,
+        );
+      await go("Manage");
+      report("Inventory updated");
     }
     if (id === "product") {
       const p = { ...d, price: +d.price, stock: +d.stock };

@@ -386,3 +386,77 @@ test("ZIP snapshot restores every file and rejects credential patterns", async (
   d.spec.brief = "gsk_" + "x".repeat(40);
   assert.throws(() => bundle({ source: JSON.stringify(d) }), /secret/);
 });
+test("Direct ZIP import checks consistency, duplicates, paths and corruption", async () => {
+  const { readArchive } = await import("./core/archive.js");
+  const { zipSync, unzipSync } = await import("fflate");
+  const archive = bundle({ source });
+  assert.equal(readArchive(archive), source);
+  const entries = unzipSync(archive);
+  for (const name of [
+    "../escape",
+    "/root",
+    "src/../../file",
+    "src\\bad",
+    "not-part-of-export",
+  ])
+    assert.throws(() =>
+      readArchive(zipSync({ ...entries, [name]: new Uint8Array([1]) })),
+    );
+  assert.throws(() =>
+    readArchive(zipSync({ ...entries, "src/app.js": new Uint8Array([1]) })),
+  );
+  assert.throws(() => readArchive(archive.subarray(0, 64)));
+  const corrupt = Buffer.from(archive);
+  corrupt[55] ^= 1;
+  assert.throws(() => readArchive(corrupt));
+});
+test("Record fields, domain profiles and migration review", async () => {
+  const { adapter, compileModules } = await import("./core/modules.js");
+  const { taskGraph } = await import("./core/pipeline.js");
+  const prompt = "Create ERP inventory and invoices";
+  const spec = { ...plan(prompt), kind: "custom", aiCustom: true };
+  const files = {};
+  const doc = {
+    factoryVersion: 2,
+    spec,
+    files,
+    stages: taskGraph(spec, files),
+  };
+  assert.equal(adapter(prompt), "saas");
+  compileModules(doc, "saas", { title: "Ops", headline: "Operations" });
+  assert.ok(spec.architecture.modules.includes("Inventory"));
+  const [updated] = await generate({
+    source: JSON.stringify(doc),
+    prompt: "Add a Warehouse field to Inventory",
+  });
+  const next = JSON.parse(updated);
+  assert.ok(next.spec.architecture.fields.Inventory.includes("Warehouse"));
+  assert.equal(next.files["migration.sql"], files["migration.sql"]);
+  assert.equal(
+    next.files["src/app.js"].split("\n")[0],
+    next.files["routes.js"].split("\n")[0],
+  );
+  next.files["migration.sql"] += "\nDROP TABLE records;";
+  assert.throws(() => check(JSON.stringify(next)), /destructive/);
+});
+test("Expo journal and static deployment exports have required files", async () => {
+  const { unzipSync } = await import("fflate");
+  const { readArchive } = await import("./core/archive.js");
+  for (const [prompt, paths] of [
+    [
+      "Expo mobile journal",
+      [
+        "native/package.json",
+        "native/App.js",
+        "native/api.mjs",
+        "native/app.json",
+      ],
+    ],
+    ["3D racing game", ["deploy-static.mjs"]],
+  ]) {
+    const [src] = await generate({ prompt });
+    const zip = bundle({ source: src });
+    assert.equal(readArchive(zip), src);
+    for (const path of paths) assert.ok(unzipSync(zip)[path]);
+  }
+});

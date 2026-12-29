@@ -44,3 +44,7 @@ create index if not exists logs_by_stage on project_logs(stage,created);
 alter table members add column if not exists role_label text;
 alter table members add column if not exists allow_ai boolean not null default true;
 alter table members add column if not exists allow_manage boolean not null default true;
+alter table orgs add column if not exists display_name text;
+create table if not exists invitations(org uuid references orgs, email text not null, digest text unique not null, role text not null check(role in ('Viewer','Developer','Designer')), expires timestamptz not null, primary key(org,email));
+create index if not exists audit_org_events on audit(org,created desc);
+create index if not exists project_recent on projects(org,updated desc) where deleted_at is null;

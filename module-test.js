@@ -106,6 +106,13 @@ try {
         assert.equal((await api("products"))[0].stock, 9);
         assert.deepEqual(await api("orders", u), []);
         await api("products", t, {}, 403);
+        await api("customers", u, null, 403);
+        assert.equal((await api("customers", key))[0].spent, 1200);
+        await api("stock", key, { id: 1, stock: 12, previous: 9 });
+        await api("stock", key, { id: 1, stock: 14, previous: 9 }, 409);
+        assert.equal((await api("products"))[0].stock, 12);
+        console.log("PASS owner-only customer totals and stale stock conflict");
+
         await api("products", key, {
           name: "Test",
           category: "QA",
@@ -142,6 +149,27 @@ try {
         const path = "records?space=" + space;
         const { rows } = await api(path, t);
         assert.equal(rows.length, doc.spec.architecture.modules.length);
+        const example = {
+          space,
+          kind: rows[0].kind,
+          name: "Follow up",
+          amount: 0,
+          status: "Active",
+          due: "2030-01-02",
+          linked: rows[1].id,
+          field0: "QA",
+        };
+        await api("records", t, example);
+        const first = (await api(path, t)).rows[0];
+        assert.equal(first.related, rows[1].name);
+        assert.equal(first.due, example.due);
+        const second = (await api("spaces", t, { name: "Separate" })).id;
+        await api("records", t, { ...example, space: second }, 400);
+        await api("limits", t, { space, capacity: rows.length + 1 });
+        await api("records", t, example, 409);
+        console.log(
+          "PASS linked records, reminder, cross-workspace rejection and owner limit",
+        );
         await api(path, u, null, 403);
         await api("members", t, {
           space,
@@ -162,6 +190,18 @@ try {
           permission: "Remove",
         });
         await api(path, u, null, 403);
+        const { code } = await api("account/recovery", u, {
+          password: b.password,
+        });
+        const reset = { email: b.email, password: crypto.randomUUID(), code };
+        await api("account/reset", null, reset);
+        await api("spaces", u, null, 401);
+        await api("account/reset", null, reset, 403);
+        await api("auth", null, b, 401);
+        await api("auth", null, { email: b.email, password: reset.password });
+        console.log(
+          "PASS generated one-time password recovery, replay rejection, old password and token invalidated",
+        );
         await api("logout", t, {});
         await api(path, t, null, 401);
         console.log(

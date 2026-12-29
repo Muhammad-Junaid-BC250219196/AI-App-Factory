@@ -352,7 +352,7 @@ export async function modelPatch(j, doc, validate) {
   if (j.moduleKind && !j.source && !j.fix) {
     const plan = await ask(
       { type: j.moduleKind, brief: j.prompt.slice(0, 3200) },
-      'Design a compact application for this English, Urdu or Roman Urdu request. JSON only {"title":"app name","headline":"purpose in 8 words","accent":"#274180","modules":["domain-specific plural nouns"],"states":["Open","Closed"],"products":["three appropriate sample product names if store"]}. Use at most 6 entries per list. Exclude auth, navigation, users, settings and roles. No code or secrets.',
+      'Design a compact application for this English, Urdu or Roman Urdu request. JSON only {"title":"app name","headline":"purpose in 8 words","accent":"#274180","modules":["domain-specific plural nouns"],"states":["Open","Closed"],"fields":{"Tasks":["Priority"]},"products":["three appropriate sample product names if store"]}. Suggest up to 2 relevant text field labels per module in fields. Use at most 6 entries per list. Exclude auth, navigation, users, settings and roles. No code or secrets.',
       "architecture",
       850,
     );

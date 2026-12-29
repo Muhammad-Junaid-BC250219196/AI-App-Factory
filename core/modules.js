@@ -1,5 +1,39 @@
 import { readFileSync } from "node:fs";
 const read = (path) => readFileSync("core/" + path, "utf8");
+const profiles = [
+  [
+    /\berp\b/i,
+    ["Inventory", "Suppliers", "Purchases", "Invoices", "Employees"],
+  ],
+  [
+    /\bhrm\b|human resources|staff management/i,
+    ["Employees", "Leave requests", "Reviews"],
+  ],
+  [
+    /school management|\blms\b|learning management/i,
+    ["Courses", "Learners", "Enrollments", "Assignments"],
+  ],
+  [
+    /clinic administration|hospital administration/i,
+    ["Practitioners", "Appointments", "Departments"],
+  ],
+  [
+    /help ?desk|support ticket|customer support/i,
+    ["Tickets", "Customers", "Escalations"],
+  ],
+  [
+    /inventory management|stock management|اسٹاک/i,
+    ["Inventory", "Suppliers", "Purchases"],
+  ],
+  [
+    /invoicing|invoice manager|accounting dashboard/i,
+    ["Clients", "Invoices", "Expenses"],
+  ],
+  [/project management|task manager|ٹاسک مینیجر/i, ["Projects", "Tasks"]],
+];
+export function profile(prompt) {
+  return profiles.find(([pattern]) => pattern.test(prompt))?.[1];
+}
 export function adapter(prompt) {
   if (
     /\bcrm\b|سی آر ایم|کسٹمر مینجمنٹ/i.test(prompt) &&
@@ -8,6 +42,7 @@ export function adapter(prompt) {
     return "crm";
   if (/e-?commerce|online (store|shop)|dukaan|دکان|آن لائن سٹور/i.test(prompt))
     return "commerce";
+  if (profile(prompt)) return "saas";
   if (
     /saas|project manage|پروجیکٹ/i.test(prompt) &&
     /task|workspace|member|ٹاسک|کام/i.test(prompt)
@@ -36,7 +71,7 @@ export function compileModules(doc, kind, plan) {
         ...new Set([
           ...(kind === "crm"
             ? ["Leads", "Contacts", "Companies", "Deals", "Tasks", "Activities"]
-            : ["Projects", "Tasks"]),
+            : profile(s.brief) || ["Projects", "Tasks"]),
           ...labels(plan.modules),
         ]),
       ]
@@ -77,7 +112,34 @@ export function compileModules(doc, kind, plan) {
   ].slice(0, 6);
   if (states.length < 2)
     states.splice(0, states.length, "Open", "In progress", "Done");
-  const model = { modules, states, headline: label(plan.headline) };
+  const defaults = {
+    Inventory: ["SKU", "Stock location", "Reorder point"],
+    Suppliers: ["Contact", "Terms"],
+    Purchases: ["Reference", "Units"],
+    Employees: ["Department", "Position"],
+    Invoices: ["Invoice number", "Tax reference"],
+    Tickets: ["Priority", "Assigned to"],
+    Learners: ["Enrollment number"],
+    Courses: ["Instructor"],
+    Appointments: ["Start time"],
+    Contacts: ["Email", "Phone"],
+    Companies: ["Industry", "Website"],
+    Leads: ["Source"],
+    Deals: ["Account manager"],
+    Activities: ["Channel"],
+    Projects: ["Client"],
+    Tasks: ["Assignee"],
+  };
+  const fields = Object.fromEntries(
+    modules.map((k) => [
+      k,
+      [...new Set([...(defaults[k] || []), ...labels(plan.fields?.[k])])].slice(
+        0,
+        4,
+      ),
+    ]),
+  );
+  const model = { modules, states, fields, headline: label(plan.headline) };
   const accent = /^#[a-f0-9]{6}$/i.test(plan.accent) ? plan.accent : "#403dc1";
   s.name = label(plan.title);
   s.design = model.headline + " · " + accent;
@@ -92,9 +154,18 @@ export function compileModules(doc, kind, plan) {
     modules,
     states,
     summary: model.headline,
+    ...(!shop
+      ? {
+          fields,
+          relationships: [
+            "Workspace → members and records",
+            "Record → linked record, due date and attributes",
+          ],
+        }
+      : {}),
     api: shop
       ? ["products", "checkout", "orders", "fulfil"]
-      : ["spaces", "records", "members"],
+      : ["spaces", "records", "members", "limits"],
     permissions: shop
       ? "Customer and OWNER_KEY"
       : "Workspace Owner, Editor and Viewer",
@@ -127,7 +198,7 @@ export function compileModules(doc, kind, plan) {
 
 // Persist just the shared record configuration. Fail closed if manual edits
 // changed either declaration or if the app is no longer a compatible module.
-export function extendRecords(doc, label) {
+export function extendRecords(doc, label, target) {
   if (
     !["crm", "saas"].includes(doc.spec.adapter) ||
     typeof label !== "string" ||
@@ -147,13 +218,29 @@ export function extendRecords(doc, label) {
       "Client and server module definitions differ. Review both files before editing.",
     );
   const model = JSON.parse(old.slice(12, -1));
-  if (
-    [...model.modules, "Team", "Dashboard", "Reports"].some(
-      (x) => x.toLowerCase() === label.toLowerCase(),
+  if (target) {
+    const name = model.modules.find(
+      (k) => k.toLowerCase() === target.toLowerCase(),
+    );
+    if (!name || !model.fields)
+      throw Error("Select a module in a workspace with custom field support");
+    const list = model.fields[name] || [];
+    if (
+      list.length >= 12 ||
+      list.some((k) => k.toLowerCase() === label.toLowerCase())
     )
-  )
-    throw Error("Module already exists");
-  model.modules.push(label);
+      throw Error("Field already exists or field limit reached");
+    model.fields[name] = [...list, label];
+    doc.spec.architecture.fields = model.fields;
+  } else {
+    if (
+      [...model.modules, "Team", "Dashboard", "Reports"].some(
+        (x) => x.toLowerCase() === label.toLowerCase(),
+      )
+    )
+      throw Error("Module already exists");
+    model.modules.push(label);
+  }
   for (const path of paths)
     doc.files[path] =
       "const model=" +
@@ -161,6 +248,6 @@ export function extendRecords(doc, label) {
       ";" +
       doc.files[path].slice(old.length);
   doc.spec.architecture.modules = model.modules;
-  doc.spec.features.push(label);
+  doc.spec.features.push(target ? target + " · " + label : label);
   return paths;
 }
