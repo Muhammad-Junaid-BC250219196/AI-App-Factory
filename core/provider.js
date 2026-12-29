@@ -345,11 +345,11 @@ export async function modelPatch(j, doc, validate) {
       task.shared = paths.includes("routes.js")
         ? {
             server:
-              "Express app with JSON middleware, POST /api/auth and /api/logout already registered. auth middleware sets req.user.id. valid(condition,message,status=400); str(value,max=120); db is DatabaseSync. Use /api/ prefix.",
+              "Express app with JSON middleware, POST /api/auth and /api/logout already registered. auth middleware sets req.user.id. valid(condition,message,status=400); str(value,max=120); db is DatabaseSync. Pass positional parameters separately, never an array. Example: const {lastInsertRowid}=db.prepare(sql).run(req.user.id,name); use .get(id) and .all(req.user.id). Every authenticated record needs owner uid, filter all reads and writes by req.user.id. Use /api/ prefix.",
           }
         : {
             client:
-              "base.js defines $, main, text(v) for escaping, input(label,name,type,value), action(a,label,value), form(id,body,submit), report(message,error), async api(path,body) prepends /api/ and posts if body provided. Call start({pages:['Home'], initial:'Home',private:[],async render(screen,go){},async click(a,v,go){},async submit(id,data,go){}}). Do not redeclare helpers.",
+              "base.js defines $, main, text(v) for escaping, input(label,name,type,value), action(a,label,value), form(id,body,submit), report(message,error), async api(path,body) prepends /api/ and posts if body provided. Call start({pages:['Home'], initial:'Home',private:[],async render(screen,go){},async click(a,v,go){},async submit(id,data,go){}}). screen is a string, compare screen === 'Home', not screen.page. Use private:['Home'] for auth routes. Render into main.innerHTML. No placeholders or unfinished buttons. Do not redeclare helpers.",
           };
     }
     if (explain) {
@@ -364,11 +364,19 @@ export async function modelPatch(j, doc, validate) {
       return { explanation: reply.explanation.slice(0, 4500) };
     }
     const instruction =
-      'Return JSON {"files":{"path":"complete file content"}}. Only change paths in files, never implemented or shared. Preserve unrelated features and existing APIs. Use the shared Node 24 Express 5 SQLite runtime and existing auth, retain all base SQL. Export function routes({app,db,auth,owner,str,valid}) from routes.js. Use idempotent SQL. Browser code must use existing base.js helpers as classic scripts with start, preserve HTML structure, config, main, nav, output and external script tags. Implement real behavior, responsive accessible UI and input validation. No secrets, remote scripts, placeholders, simulated APIs, new dependencies or wagering. For new projects implement every supplied file. For unsupported requests return {"error":"unsupported"}.';
+      fresh && paths.includes("routes.js")
+        ? 'Implement ONLY the server stage of the planned application. Other stages implement the UI separately. Return a JSON object {"files":{"migration.sql":"complete SQLite SQL","routes.js":"complete JavaScript"}}. Keep supplied base tables exactly and append CREATE TABLE IF NOT EXISTS statements. Implement the planned API with Express 5 and node:sqlite DatabaseSync. Use no markdown fences or comments before the export. Begin routes.js with export function routes({app,db,auth,owner,str,valid}) { and close the function. Parameterize all SQL, validate inputs, enforce ownership for private data. No placeholders, secrets or extra dependencies.'
+        : fresh
+          ? 'Implement ONLY the frontend stage. Return JSON {"files":{"src/app.js":"complete JS","src/style.css":"complete CSS"}}. You may also replace supplied HTML files only if retaining their exact script tags, title, main, nav, output and meta tags. Use classic browser JS and the shared base.js contract. Match endpoints in implemented routes.js. Implement accessible responsive UI and real interactions, escape user input, keep it concise. No imports, secrets, placeholders, mock APIs or external assets.'
+          : 'Return JSON {"files":{"path":"complete file content"}}. Only change paths in files, never implemented or shared. Preserve unrelated features and existing APIs. Use the shared Node 24 Express 5 SQLite runtime and existing auth, retain all base SQL. Export function routes({app,db,auth,owner,str,valid}) from routes.js. Use idempotent SQL. Browser code must use existing base.js helpers as classic scripts with start, preserve HTML structure, config, main, nav, output and external script tags. Implement real behavior, responsive accessible UI and input validation. No secrets, remote scripts, placeholders, simulated APIs, new dependencies or wagering. For new projects implement every supplied file. For unsupported requests return {"error":"unsupported"}.';
     for (let i = 0; i < 2; i++) {
       const output = await ask(
         task,
-        instruction,
+        i
+          ? 'Repair only the one file in files, preserving all functionality. Return JSON {"files":{"' +
+              Object.keys(task.files)[0] +
+              '":"complete corrected source"}}. Do not include any additional files.'
+          : instruction,
         i
           ? "repair"
           : fresh
