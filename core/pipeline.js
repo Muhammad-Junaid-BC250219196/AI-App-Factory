@@ -1,3 +1,4 @@
+import { adapter, compileModules } from "./modules.js";
 import { configured } from "./credentials.js";
 import { readFileSync } from "node:fs";
 import { parse } from "acorn";
@@ -10,6 +11,7 @@ const kinds = Object.keys(domains);
 export const trusted = [
   read("apps/base.js"),
   read("apps/racing-v2.js"),
+  read("apps/commerce-v3.js"),
   ...kinds.filter((k) => k !== "custom").map((k) => read("apps/" + k + ".js")),
 ];
 const escape = (s) =>
@@ -239,7 +241,7 @@ export function validate(doc) {
     " files. Passed structure, import, JSON and script syntax checks. Build, runtime, device, security and functional tests require independent evidence."
   );
 }
-function taskGraph(s, f) {
+export function taskGraph(s, f) {
   const tasks = [],
     done = new Set();
   function stage(name, dependencies, fn) {
@@ -361,6 +363,33 @@ export async function pipeline(j) {
       );
   }
   if (j.use_ai && j.email && configured() && !changed.length) {
+    const moduleKind = !j.source && s.aiCustom && adapter(j.prompt);
+    if (moduleKind) {
+      const { plan } = await modelPatch({ ...j, moduleKind }, doc, validate);
+      await j.log?.(
+        "modules",
+        "Compiling " +
+          moduleKind +
+          " plan with shared authentication, database and API modules",
+      );
+      compileModules(doc, moduleKind, plan);
+      doc.files["src/index.html"] = markup(s);
+      release(s, doc.files);
+      doc.files["README.md"] +=
+        "\n" +
+        (moduleKind === "commerce"
+          ? "Use a random OWNER_KEY environment variable for Manage. Payment is on delivery. Replace sample products before launch."
+          : "Create an account, then add registered collaborators from Team. Each workspace has isolated records. Reports cover the latest 1000 records.");
+      validate(doc);
+      return [
+        JSON.stringify(doc),
+        "AI module plan · " +
+          s.name +
+          " · " +
+          s.features.join(", ") +
+          ". Reviewed modules with generated configuration. Check custom requirements before release.",
+      ];
+    }
     const {
       files: patch,
       explanation,

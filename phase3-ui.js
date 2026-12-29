@@ -6,7 +6,7 @@ const [url, kind] = process.argv.slice(2);
 if (!url || process.env.RUN_LIVE_QA !== "1")
   throw Error("Specify a target and RUN_LIVE_QA=1");
 const prompts = {
-  crm: "Build a compact sales CRM with registration and login, per-user customer, lead, deal and task management, dashboard counts and search and filter. Store data in SQLite. Use one records table with kind, name, status, uid. Use base.js private screens and auth. Include add, edit and delete.",
+  crm: "Build a compact sales CRM with registration and login, leads, contacts, companies, deals, tasks, activities, users, roles, reports, dashboard counts and search and filter. Store data in SQLite. Use base.js private screens and auth. Include add, edit and delete.",
   commerce:
     "Build an ecommerce store with catalog, product details, cart, checkout on delivery, customer accounts, order history and admin dashboard. SQLite inventory and orders, no payments. Show sample products clearly labelled. Use base.js auth.",
   saas: "Build a compact SaaS project manager. Workspaces, projects, tasks with status, members and owner and viewer roles, permissions, search and filtering, dashboard, database persistence. Use base.js auth. Keep code concise.",
@@ -121,6 +121,15 @@ try {
     "frame text",
     (await frame.locator("main").innerText()).slice(0, 170),
   );
+  const press = (name) =>
+    frame.getByRole("button", { name, exact: true }).first().click();
+  if (kind === "commerce") {
+    await press("Details");
+    await press("Add to cart");
+    await press("Cart · 1");
+    await press("Checkout");
+    await frame.locator("select[name=mode]").waitFor();
+  }
   if (last.preview && kind !== "race") {
     if (await frame.locator("select[name=mode]").count()) {
       await frame
@@ -135,6 +144,32 @@ try {
         (await frame.locator("main").innerText()).slice(0, 250),
       );
     }
+  }
+  if (kind === "commerce") {
+    await frame.locator("textarea[name=address]").fill("Test street");
+    await press("Place order · Pay on delivery");
+    await frame.getByText("Order recorded").waitFor();
+    await frame.getByText("Test street").waitFor();
+    console.log(
+      "PASS product details, cart, registration, delivery checkout, order history",
+    );
+  }
+  if (["crm", "saas"].includes(kind)) {
+    for (const module of kind === "crm"
+      ? ["Contacts", "Leads", "Companies", "Deals", "Activities", "Tasks"]
+      : ["Projects", "Tasks"]) {
+      await press(module);
+      await frame.getByRole("heading", { name: module, exact: true }).waitFor();
+      await frame.locator("main input[name=name]").fill("QA " + module);
+      await press("Add record");
+      await frame.getByText("QA " + module, { exact: true }).waitFor();
+      console.log("PASS saved", module);
+    }
+    await frame.locator("#query").fill("nosuchitem");
+    await frame.getByText("No matching records").waitFor();
+    await press("Reports");
+    await frame.getByText(/· 1$/).first().waitFor();
+    console.log("PASS search and report");
   }
   if (last.preview && process.env.QA_OUTPUT && process.env.QA_KEEP_LINK === "1")
     writeFileSync(

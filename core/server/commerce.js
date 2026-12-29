@@ -1,4 +1,24 @@
 export function routes({ app, db, str, valid, auth, owner }) {
+  if (
+    typeof samples !== "undefined" &&
+    samples.length &&
+    !db.prepare("SELECT id FROM seed_version").get()
+  ) {
+    db.exec("BEGIN IMMEDIATE");
+    try {
+      samples.forEach((name, i) =>
+        db
+          .prepare(
+            "INSERT INTO products(name,category,price,stock) VALUES(?,?,?,?)",
+          )
+          .run(name, "Sample", 1200 + i * 300, 10),
+      );
+      db.exec("INSERT INTO seed_version VALUES(1); COMMIT");
+    } catch (e) {
+      db.exec("ROLLBACK");
+      throw e;
+    }
+  }
   app.get("/api/products", (req, res) =>
     res.json(db.prepare("SELECT * FROM products").all()),
   );

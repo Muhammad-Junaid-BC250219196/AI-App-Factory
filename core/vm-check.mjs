@@ -58,11 +58,17 @@ try {
 
   let error;
   p.on("pageerror", (e) => {
-    error = e.message;
+    error ??= e.message;
   });
   p.on("response", (r) => {
     if (r.status() >= 400 && r.url().includes("/api/"))
-      error = "API " + new URL(r.url()).pathname + " returned " + r.status();
+      error ??=
+        "API " +
+        r.request().method() +
+        " " +
+        new URL(r.url()).pathname +
+        " returned " +
+        r.status();
   });
   file = "src/app.js";
   await p.goto(host, { waitUntil: "load" });
@@ -77,7 +83,14 @@ try {
       .fill(crypto.randomUUID());
     await p.locator("form[data-form=auth] select").selectOption("Register");
     await p.locator("form[data-form=auth] button").click();
-    await p.locator("form[data-form=auth]").waitFor({ state: "hidden" });
+    try {
+      await p.locator("form[data-form=auth]").waitFor({ state: "hidden" });
+    } catch {
+      throw Error(
+        error ||
+          "Registration form still visible. Check that render(screen,go) replaces main.innerHTML after shared sign-in and uses api() for private requests.",
+      );
+    }
     console.log("Browser registration passed");
   } else if (token && (await p.locator("main input[type=password]").count())) {
     throw Error(

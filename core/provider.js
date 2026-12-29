@@ -350,6 +350,15 @@ export async function modelPatch(j, doc, validate) {
   const max = Number(env.AI_OUTPUT_LIMIT || 6000);
   if (!Number.isSafeInteger(max) || max < 100 || max > 16000)
     throw Error("Invalid model token limit");
+  if (j.moduleKind && !j.source && !j.fix) {
+    const plan = await ask(
+      { type: j.moduleKind, brief: j.prompt.slice(0, 3200) },
+      'Design a compact application for this English, Urdu or Roman Urdu request. JSON only {"title":"app name","headline":"purpose in 8 words","accent":"#274180","modules":["domain-specific plural nouns"],"states":["Open","Closed"],"products":["three appropriate sample product names if store"]}. Use at most 6 entries per list. Exclude auth, navigation, users, settings and roles. No code or secrets.',
+      "architecture",
+      850,
+    );
+    return { plan };
+  }
   if (j.fix) {
     const { file, error } = j.fix;
     const result = await ask(
@@ -357,11 +366,17 @@ export async function modelPatch(j, doc, validate) {
         error,
         file,
         source: doc.files[file],
+        relatedSource:
+          /API .* returned /.test(error) && doc.spec.aiCustom
+            ? doc.files[
+                file === "routes.js" ? "src/app.js" : "routes.js"
+              ]?.slice(0, 4000)
+            : undefined,
         brief: j.prompt.slice(0, 700),
         schema: doc.files["migration.sql"],
         api: doc.spec.architecture?.api,
       },
-      "Correct this actual failed test. Return JSON {reason:string,source:string} with the root cause and complete content of only the affected file. Preserve other features. No markdown or credentials. " +
+      "Correct this actual failed test. Return JSON {reason:string,source:string} with the root cause and complete content of only the affected file. Compare relatedSource for request method, path, fields and response shape. Keep authentication, authorization and validation intact. Preserve other features. No markdown or credentials. " +
         (file === "src/app.js"
           ? "Browser script only. There is no auth function, auth object or middleware in the browser. Never create login/register pages. For private apps call start({pages,private:pages,render,submit,click}) once with pages an array of strings. base.js handles registration and sign-in, then invokes render(screen,go) with a string. Replace main.innerHTML in render. Use api(path,body) with relative path, no /api/ prefix. It attaches the session automatically. Do not redefine shared helpers text, main, action, input, form, start or api."
           : "Node 24 node:sqlite positional bindings. For Express use auth as middleware, never call auth(). req.user.id is available. Never implement login or registration. Shared runtime implements both."),

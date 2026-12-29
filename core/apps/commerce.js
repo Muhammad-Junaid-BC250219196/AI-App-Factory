@@ -4,7 +4,11 @@ let products = [],
 const pages = ["Store", "Cart", "Orders", "Manage"];
 function shop(category = "All") {
   main.innerHTML =
-    '<p class="kicker">The collection</p><h1>Everyday essentials.</h1><div class="row"><select aria-label="Category">' +
+    '<p class="kicker">The collection</p><h1>' +
+    text(
+      typeof model === "undefined" ? "Everyday essentials." : model.headline,
+    ) +
+    '</h1><div class="row"><select aria-label="Category">' +
     choice(["All", ...new Set(products.map((p) => p.category))], category) +
     "</select>" +
     action("nav", "Cart · " + cart.length, "Cart") +
@@ -22,6 +26,7 @@ function shop(category = "All") {
           " · " +
           money(p.price) +
           "</p>" +
+          action("details", "Details", p.id) +
           (p.stock
             ? action("add", "Add to cart", p.id, "primary")
             : "Sold out") +
@@ -132,6 +137,23 @@ start({
     }
   },
   async click(a, v, go) {
+    if (a === "details") {
+      const p = products.find((row) => row.id === Number(v));
+      main.innerHTML =
+        "<article><h1>" +
+        text(p.name) +
+        "</h1><p>" +
+        text(p.category) +
+        " · " +
+        money(p.price) +
+        " · " +
+        p.stock +
+        " available</p>" +
+        (p.stock ? action("add", "Add to cart", p.id) : "Sold out") +
+        action("nav", "Back to store", "Store") +
+        "</article>";
+      return;
+    }
     if (a === "add") {
       if (
         cart.filter((id) => id === +v).length >=
@@ -139,7 +161,7 @@ start({
       )
         throw Error("No more stock");
       cart.push(+v);
-      shop($("main select").value);
+      shop($("main select")?.value);
       report("Added to cart");
     }
     if (a === "remove") {

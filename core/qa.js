@@ -43,9 +43,25 @@ export function fileFor(error) {
     "src/index.html",
   ].find((p) => error.includes(p));
 }
+export function repairTarget(error, previous) {
+  const file = fileFor(error);
+  if (
+    file === "src/app.js" &&
+    /API (?:GET |POST )?\/api\/[^ ]+ returned 5\d\d/.test(error)
+  )
+    return "routes.js";
+  if (
+    file === "src/app.js" &&
+    error === previous &&
+    /API (?:GET |POST )?\/api\/[^ ]+ returned 4(?:00|04|22)/.test(error)
+  )
+    return "routes.js";
+  return file;
+}
 export async function verifyJob(j, source, settings, log, runner) {
   const doc = JSON.parse(source);
-  let repairs = 0;
+  let repairs = 0,
+    previous;
   for (;;) {
     let failure;
     try {
@@ -62,7 +78,8 @@ export async function verifyJob(j, source, settings, log, runner) {
     }
     const { stage, error } = failure;
     await log(stage + " failed", error);
-    const file = fileFor(error);
+    const file = repairTarget(error, previous);
+    previous = error;
     if (
       !j.use_ai ||
       !file ||

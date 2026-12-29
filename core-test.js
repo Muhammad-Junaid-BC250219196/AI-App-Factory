@@ -319,3 +319,12 @@ test("Custom projects cannot redefine shared registration", async () => {
     /duplicate auth/,
   );
 });
+test("Repeated API failures switch repair files without weakening auth", async () => {
+  const { repairTarget } = await import("./core/qa.js");
+  const error = "src/app.js: API GET /api/records returned 400";
+  assert.equal(repairTarget(error), "src/app.js");
+  assert.equal(repairTarget(error, error), "routes.js");
+  assert.equal(repairTarget(error.replace("400", "500")), "routes.js");
+  const denied = error.replace("400", "403");
+  assert.equal(repairTarget(denied, denied), "src/app.js");
+});
