@@ -155,9 +155,30 @@ function drive() {
     }
     return { group, wheels };
   }
-  const player = car(0xfc6238),
+  const barriers = [];
+  const challenge = config.challenge || {};
+  for (let i = 0; i < (challenge.obstacles || 6); i++) {
+    const a = 0.8 + (i * 5.1) / (challenge.obstacles || 6),
+      r = i % 2 ? 73 : 83;
+    const block = box(
+      scene,
+      0xff752b,
+      r * Math.cos(a),
+      0.65,
+      -r * Math.sin(a),
+      2,
+      1.3,
+      1.3,
+    );
+    block.rotation.y = a;
+    barriers.push(block);
+  }
+  const player = car(challenge.paint || 0xfc6238),
     rival = car(0x488dda),
     keys = new Set();
+  let penalty = 0,
+    hit = 0,
+    finished = false;
   let x,
     z,
     yaw,
@@ -173,6 +194,8 @@ function drive() {
     osc,
     gain;
   function reset() {
+    penalty = hit = 0;
+    finished = false;
     x = radius;
     z = 0;
     yaw = 0;
@@ -221,6 +244,8 @@ function drive() {
   window.onblur = () => keys.clear();
   const down = (a, b) => Number(keys.has(a) || keys.has(b));
   function step(dt) {
+    if (finished) return;
+    hit = Math.max(0, hit - dt);
     const drive = down("ArrowUp", "KeyW") - down("ArrowDown", "KeyS"),
       turn = down("ArrowLeft", "KeyA") - down("ArrowRight", "KeyD"),
       drift = keys.has("Space");
@@ -249,6 +274,15 @@ function drive() {
       speed *= 0.87;
       slip *= 0.5;
     }
+    if (
+      !hit &&
+      barriers.some((b) => Math.hypot(x - b.position.x, z - b.position.z) < 2.2)
+    ) {
+      speed *= -0.35;
+      slip = 0;
+      penalty += 25;
+      hit = 1;
+    }
     bot += ((15 + 3 * Math.sin(bot * 3)) * dt) / 82;
     const bx = 82 * Math.cos(bot),
       bz = -82 * Math.sin(bot);
@@ -256,12 +290,28 @@ function drive() {
     rival.group.rotation.y = bot;
     if (Math.hypot(x - bx, z - bz) < 3.3) {
       speed *= 0.7;
+      if (
+        !hit &&
+        barriers.some(
+          (b) => Math.hypot(x - b.position.x, z - b.position.z) < 2.2,
+        )
+      ) {
+        speed *= -0.35;
+        slip = 0;
+        penalty += 25;
+        hit = 1;
+      }
       bot += 0.05;
     }
     const angle = Math.atan2(-z, x);
     if (Math.cos(angle - ((progress + 1) * Math.PI) / 4) > 0.999) {
       progress++;
-      if (progress % 8 === 0) lap++;
+      if (progress % 8 === 0) {
+        if (lap >= (challenge.laps || 3)) {
+          finished = true;
+          speed = slip = 0;
+        } else lap++;
+      }
     }
     if (speed || time) time += dt;
   }
@@ -306,7 +356,9 @@ function drive() {
     frames++;
     $("#speed").innerHTML = "<b>" + Math.round(speed * 3.6) + "</b> km/h";
     $("#stat").textContent =
-      "Lap " +
+      (finished ? "Finish · R to restart · " : time ? "" : "Gas to start · ") +
+      Math.max(0, progress * 100 - penalty) +
+      " pts · Lap " +
       lap +
       " · " +
       (progress % 8) +

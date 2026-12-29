@@ -35,3 +35,9 @@ create table if not exists project_logs(
  id bigserial primary key,job uuid not null references jobs, stage text not null,
  message text not null, created timestamptz not null default now());
 create index if not exists logs_job on project_logs(job,created);
+alter table ai_settings add column if not exists repairs int not null default 2 check(repairs between 0 and 3);
+alter table ai_settings add column if not exists sandbox_seconds int not null default 240 check(sandbox_seconds between 120 and 600);
+alter table ai_settings add column if not exists sandbox_enabled boolean not null default true;
+alter table jobs add column if not exists run_checks boolean not null default false;
+alter table jobs add column if not exists preview jsonb;
+create index if not exists logs_by_stage on project_logs(stage,created);

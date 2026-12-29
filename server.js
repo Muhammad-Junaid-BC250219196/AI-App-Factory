@@ -1,4 +1,6 @@
 import { configured } from "./core/credentials.js";
+import { verifyJob } from "./core/qa.js";
+import { modern } from "./core/format.js";
 import express from "express";
 import helmet from "helmet";
 import { rateLimit } from "express-rate-limit";
@@ -277,18 +279,33 @@ app.post("/api/:action{/:pid}", async (req, res) => {
       );
       return x || null;
     };
-    const budget = Number(b.budget);
+    const budget = Number(b.budget),
+      repairs = Number(b.repairs ?? 2),
+      seconds = Number(b.seconds ?? 240);
+    requireThat(
+      Number.isInteger(repairs) &&
+        repairs >= 0 &&
+        repairs <= 3 &&
+        Number.isInteger(seconds) &&
+        seconds >= 120 &&
+        seconds <= 600,
+      "Invalid sandbox limits",
+      400,
+    );
     requireThat(
       Number.isSafeInteger(budget) && budget > 0 && budget <= 100000000,
       "Invalid token budget",
       400,
     );
     await q(
-      "update ai_settings set enabled=$1,standard=$2,advanced=$3,budget=$4 where id=1",
+      "update ai_settings set enabled=$1,standard=$2,advanced=$3,budget=$4,repairs=$5,sandbox_seconds=$6,sandbox_enabled=$7 where id=1",
       b.enabled === "on",
       model(b.standard),
       model(b.advanced),
       budget,
+      repairs,
+      seconds,
+      b.sandbox !== "off",
     );
   } else if (a === "ticket") {
     requireThat(b.body?.trim());
@@ -417,6 +434,16 @@ app.post("/api/:action{/:pid}", async (req, res) => {
         "Invalid request or size limit",
         400,
       );
+      const runChecks = !!(
+        u.email &&
+        (b.verify === true || b.ai) &&
+        (env.VERCEL === "1" || env.VERCEL_OIDC_TOKEN)
+      );
+      if (b.verify)
+        requireThat(
+          runChecks,
+          "Sign in on the hosted service to run sandbox checks",
+        );
       const duplicate = await tx(async (run) => {
         await run("select id from orgs where id=$1 for update", org);
         if (b.requestKey) {
@@ -436,6 +463,17 @@ app.post("/api/:action{/:pid}", async (req, res) => {
                 .enabled,
             "Model access unavailable",
           );
+        if (runChecks) {
+          await run("select id from ai_settings where id=1 for update");
+          const [rate] = await run(
+            "select count(*)::int n from jobs where run_checks and created>now()-interval '1 hour'",
+          );
+          requireThat(
+            rate.n < Number(env.SANDBOX_HOURLY_LIMIT || 25),
+            "Hourly sandbox capacity reached",
+            429,
+          );
+        }
         let [{ n }] = await run(
           "select count(*)::int n from jobs j join projects p on p.id=j.project where org=$1 and j.created>=date_trunc('month',now())",
           org,
@@ -450,7 +488,7 @@ app.post("/api/:action{/:pid}", async (req, res) => {
             /android|ios|mobile/i.test(b.prompt) ? "Mobile" : b.target || "Web",
           );
         await run(
-          "insert into jobs(id,project,uid,prompt,input,use_ai,request_key) values($1,$2,$3,$4,$5,$6,$7)",
+          "insert into jobs(id,project,uid,prompt,input,use_ai,request_key,run_checks) values($1,$2,$3,$4,$5,$6,$7,$8)",
           id(),
           project,
           uid,
@@ -458,6 +496,7 @@ app.post("/api/:action{/:pid}", async (req, res) => {
           b.source || null,
           !!(b.ai && u.email && configured()),
           b.requestKey || null,
+          runChecks,
         );
         await run("update projects set updated=now() where id=$1", project);
       });
@@ -467,6 +506,16 @@ app.post("/api/:action{/:pid}", async (req, res) => {
     } else requireThat(false);
   }
   res.json({ ok: true });
+});
+app.get("/api/progress/:key", async (req, res) => {
+  requireThat(req.u && /^[a-f0-9-]{36}$/i.test(req.params.key));
+  const rows = await q(
+    "select l.stage,l.message from jobs j join projects p on p.id=j.project join project_logs l on l.job=j.id where request_key=$1 and j.uid=$2 and p.org=$3 and deleted_at is null order by l.id desc limit 5",
+    req.params.key,
+    req.u.uid,
+    req.u.org,
+  );
+  res.json(rows);
 });
 app.get("/api/state", async (req, res) => {
   let u = req.u,
@@ -481,6 +530,11 @@ app.get("/api/state", async (req, res) => {
   res.json({
     u,
     brand,
+    sandbox: !!(
+      settings.sandbox_enabled &&
+      (env.VERCEL === "1" || env.VERCEL_OIDC_TOKEN) &&
+      u.email
+    ),
     ai: settings.enabled && !!configured() && !!u.email,
     modelBudget: {
       spent: budget.spent,
@@ -513,6 +567,11 @@ app.get("/api/state", async (req, res) => {
     ),
     admin: u.root
       ? {
+          metrics: (
+            await q(
+              "select (select count(*) from users) users,(select count(distinct uid) from sessions where expires>now()) active_sessions,(select count(*) from projects where deleted_at is null) projects,(select count(*) from jobs where status='Checked') checked,(select count(*) from jobs where status='Failed') failed,(select count(*) from project_logs where stage='repair') repairs,(select count(*) from project_logs where stage='build failed') build_failures,(select count(*) from project_logs where stage='test failed') test_failures,(select count(*) from project_logs where stage='preview') previews",
+            )
+          )[0],
           settings: {
             ...settings,
             budget: settings.budget || Number(env.AI_MONTHLY_TOKENS || 200000),
@@ -542,9 +601,10 @@ app.get("/api/state", async (req, res) => {
 });
 app.get("/api/project/:id", async (req, res) => {
   let rows = await q(
-    "select j.id,j.project,prompt,status,error,j.created,source,summary,report,target,model,tokens,(select json_agg(l order by l.created) from project_logs l where l.job=j.id) logs from projects p join jobs j on j.project=p.id left join versions v on v.id=j.id left join usage on job=j.id where p.id=$1 and org=$2 and p.deleted_at is null order by j.created",
+    "select j.id,j.project,prompt,status,error,j.created,source,summary,report,target,model,tokens,case when j.uid=$3 then j.preview end preview,(select json_agg(l order by l.created) from project_logs l where l.job=j.id) logs from projects p join jobs j on j.project=p.id left join versions v on v.id=j.id left join usage on job=j.id where p.id=$1 and org=$2 and p.deleted_at is null order by j.created",
     req.params.id,
     req.u.org,
+    req.u.uid,
   );
   requireThat(rows.length);
   if (req.query.download) {
@@ -567,7 +627,7 @@ app.use((e, req, res, next) => {
 async function worker(project = null) {
   try {
     await q(
-      "update jobs set status='Failed',error='Worker timeout',finished=now() where status='Building' and started<now()-interval '3 minutes'",
+      "update jobs set status='Failed',error='Worker timeout',finished=now() where status='Building' and started<now()-interval '5 minutes'",
     );
     let [job] = await q(
       "update jobs set status='Building',started=now() where id=(select id from jobs where status='Queued' and ($1::uuid is null or project=$1) order by created limit 1 for update skip locked) returning *",
@@ -586,8 +646,49 @@ async function worker(project = null) {
           job.id,
           job.use_ai ? "AI requested" : "Local",
         );
-        let [source, summary] = await generate({ ...job, ...ctx }),
-          report = check(source);
+        const log = async (stage, message) => {
+          const [active] = await q(
+            "insert into project_logs(job,stage,message) select id,$2,$3 from jobs where id=$1 and status='Building' returning id",
+            job.id,
+            stage,
+            String(message).slice(0, 480),
+          );
+          if (!active) throw Error("Cancelled");
+        };
+        const context = { ...job, ...ctx, log, deadline: Date.now() + 195000 };
+        await log(
+          "requirements",
+          "Analyzing " + ctx.target + " requirements and dependencies",
+        );
+        let [source, summary] = await generate(context),
+          preview = null;
+        const [settings] = await q("select * from ai_settings where id=1");
+        if (
+          job.run_checks &&
+          modern(source) &&
+          settings.sandbox_enabled &&
+          !/^explain\b/i.test(job.prompt)
+        ) {
+          const { runIsolated } = await import("./core/sandbox.js");
+          const result = await verifyJob(
+            context,
+            source,
+            settings,
+            log,
+            runIsolated,
+          );
+          source = result.source;
+          preview = result.preview;
+          summary +=
+            " · Sandbox smoke checks passed · " +
+            result.repairs +
+            " runtime repairs";
+        } else
+          await log(
+            "scope",
+            "Source checks only. No isolated server test for this version.",
+          );
+        let report = check(source);
         await q(
           "insert into project_logs(job,stage,message) values($1,'validation',$2)",
           job.id,
@@ -597,8 +698,9 @@ async function worker(project = null) {
           if (
             (
               await run(
-                "update jobs set status='Checked',finished=now(),input=null where id=$1 and status='Building' returning id",
+                "update jobs set status='Checked',finished=now(),input=null,preview=$2 where id=$1 and status='Building' returning id",
                 job.id,
+                preview,
               )
             ).length
           )
@@ -614,7 +716,12 @@ async function worker(project = null) {
         await q(
           "update jobs set status='Failed',error=$2,finished=now() where id=$1 and status='Building'",
           job.id,
-          e.message.slice(0, 250),
+          String(e.message || "Generation failed")
+            .replace(
+              /(?:Bearer\s+|gsk_|sk-|AIza|postgres(?:ql)?:\/\/)\S+/gi,
+              "[redacted]",
+            )
+            .slice(0, 250),
         );
       }
   } catch (e) {

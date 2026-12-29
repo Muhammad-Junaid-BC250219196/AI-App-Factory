@@ -9,6 +9,7 @@ const read = (path) =>
 const kinds = Object.keys(domains);
 export const trusted = [
   read("apps/base.js"),
+  read("apps/racing-v2.js"),
   ...kinds.filter((k) => k !== "custom").map((k) => read("apps/" + k + ".js")),
 ];
 const escape = (s) =>
@@ -19,7 +20,7 @@ const escape = (s) =>
     .replaceAll('"', "&quot;");
 export function markup(spec) {
   const name = escape(spec.name);
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${name}</title><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><meta name="api" content=""><meta name="config" content="${escape(JSON.stringify({ industry: spec.industry, currency: spec.currency }))}"><meta name="description" content="${name} · ${escape(spec.features.join(", "))}"><link rel="stylesheet" href="style.css"></head><body><aside></aside><header><strong>${name}</strong><nav aria-label="Main"></nav><button data-action="theme" aria-label="Toggle color scheme">◐</button></header><output aria-live="polite"></output><main></main>${spec.kind === "racing" ? '<script src="three.js"></script>' : ""}<script src="base.js"></script><script src="app.js"></script></body></html>`;
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${name}</title><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><meta name="api" content=""><meta name="config" content="${escape(JSON.stringify({ industry: spec.industry, currency: spec.currency, challenge: spec.challenge }))}"><meta name="description" content="${name} · ${escape(spec.features.join(", "))}"><link rel="stylesheet" href="style.css"></head><body><aside></aside><header><strong>${name}</strong><nav aria-label="Main"></nav><button data-action="theme" aria-label="Toggle color scheme">◐</button></header><output aria-live="polite"></output><main></main>${spec.kind === "racing" ? '<script src="three.js"></script>' : ""}<script src="base.js"></script><script src="app.js"></script></body></html>`;
 }
 function packages(s) {
   return JSON.stringify(
@@ -360,7 +361,27 @@ export async function pipeline(j) {
       );
   }
   if (j.use_ai && j.email && configured() && !changed.length) {
-    const { files: patch, explanation } = await modelPatch(j, doc, validate);
+    const {
+      files: patch,
+      explanation,
+      challenge,
+    } = await modelPatch(j, doc, validate);
+    if (challenge) {
+      s.challenge = challenge;
+      s.name = challenge.title;
+      s.features = [
+        ...s.features,
+        challenge.laps + " laps",
+        challenge.obstacles + " barriers",
+        "Checkpoint score",
+      ];
+      doc.files["src/index.html"] = markup(s);
+      validate(doc);
+      return [
+        JSON.stringify(doc),
+        "AI circuit design · Three.js driving engine · " + challenge.objectives,
+      ];
+    }
     if (explanation) return [j.source, explanation];
     if (
       !j.source &&

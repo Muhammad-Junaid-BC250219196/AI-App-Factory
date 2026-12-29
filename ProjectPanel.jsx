@@ -9,6 +9,10 @@ export default function ProjectPanel({
   build,
   busy,
   original,
+  preview,
+  canRun,
+  canFix,
+  logs,
 }) {
   const doc = decode(draft),
     s = doc.spec,
@@ -19,9 +23,23 @@ export default function ProjectPanel({
     [vendor, load] = useState(""),
     [serial, restart] = useState(0),
     [log, record] = useState([]);
+  const [expired, expire] = useState(false);
+  const remote =
+    preview &&
+    !expired &&
+    Date.now() < Number(preview.expires) &&
+    /^https:\/\/[a-z0-9.-]+\.vercel\.run\/[a-f0-9]{48}\/$/.test(preview.url);
+  useEffect(() => {
+    if (!remote) return;
+    const t = setTimeout(
+      () => expire(true),
+      Math.max(0, preview.expires - Date.now()),
+    );
+    return () => clearTimeout(t);
+  }, [remote, preview]);
   const [status, setStatus] = useState("Waiting for preview");
   useEffect(() => {
-    if (s.kind === "racing")
+    if (!remote && s.kind === "racing")
       fetch("/three.js")
         .then((r) => {
           if (!r.ok) throw Error("WebGL library not available");
@@ -29,7 +47,7 @@ export default function ProjectPanel({
         })
         .then(load)
         .catch((e) => setStatus(e.message));
-  }, [s.kind]);
+  }, [s.kind, remote]);
   useEffect(() => {
     setStatus("Waiting for preview");
     const timer = setTimeout(
@@ -64,7 +82,7 @@ export default function ProjectPanel({
   const update = (path, value) =>
     edit(JSON.stringify({ ...doc, files: { ...files, [path]: value } }));
   const ready = status.startsWith("Preview running");
-  const evidence = (changed ? 0 : 10) + (ready ? 10 : 0);
+
   return (
     <>
       <div className="projectline">
@@ -111,23 +129,40 @@ export default function ProjectPanel({
           </label>
         </div>
         <small role="status">{status}</small>
-        {(s.kind !== "racing" || vendor) && (
+        {remote ? (
           <iframe
-            ref={ref}
             title="App preview"
-            sandbox="allow-scripts allow-forms"
+            sandbox="allow-scripts allow-forms allow-same-origin"
             referrerPolicy="no-referrer"
-            key={serial + "-" + draft}
+            key={serial}
             style={{ width }}
-            srcDoc={
-              `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; form-action 'none'; base-uri 'none'">` +
-              documentFor(files, vendor)
-            }
+            src={preview.url}
           />
+        ) : (
+          (s.kind !== "racing" || vendor) && (
+            <iframe
+              ref={ref}
+              title="App preview"
+              sandbox="allow-scripts allow-forms"
+              referrerPolicy="no-referrer"
+              key={serial + "-" + draft}
+              style={{ width }}
+              srcDoc={
+                `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; form-action 'none'; base-uri 'none'">` +
+                documentFor(files, vendor)
+              }
+            />
+          )
         )}
         <small>
-          Only reviewed scripts run here. Modified JavaScript requires an
-          isolated external build. Preview data resets on restart.
+          {remote
+            ? changed
+              ? "Showing saved version. Select Build & test to run edits."
+              : "Temporary isolated server · use test data only · expires " +
+                new Date(preview.expires).toLocaleTimeString()
+            : preview
+              ? "Sandbox expired. Build & test for a new session."
+              : "Local preview runs approved scripts only. Sign in and use Build & test for custom JavaScript and a temporary database."}
         </small>
       </div>
       {tab === "Code" && (
@@ -159,14 +194,22 @@ export default function ProjectPanel({
       {tab === "Quality" && (
         <div className="quality">
           <article>
-            <h2>{evidence}/100 evidence score</h2>
-            <progress value={evidence} max="100" />
+            <h2>
+              {changed
+                ? "Draft changes not tested"
+                : preview
+                  ? "Sandbox smoke tests passed"
+                  : "Source validation only"}
+            </h2>
             <p>
-              Saved source checks 10 · preview started 10. No project-specific
-              evidence yet for compilation (15), feature coverage (15),
-              functional tests (15), responsive UI (10), security (10),
-              performance (5) or release checks (10).
+              Feature coverage, permissions, performance and release readiness
+              require separate verification.
             </p>
+            {logs?.map((l) => (
+              <p key={l.id}>
+                <b>{l.stage}</b> · {l.message}
+              </p>
+            ))}
             <strong>Production readiness unverified</strong>
           </article>
           <article>
@@ -220,6 +263,27 @@ export default function ProjectPanel({
             <h3>Deployment · {s.deployment}</h3>
             <pre>{files["README.md"]}</pre>
           </article>
+        </div>
+      )}
+      {!viewer && canRun && (
+        <div className="row">
+          <button
+            disabled={busy}
+            onClick={() => build("Build and test saved draft", draft, true)}
+          >
+            Build &amp; test
+          </button>
+          {canFix && (
+            <button
+              disabled={busy}
+              title="Send failing files and logs to the AI provider for repair"
+              onClick={() =>
+                build("Test and repair failing code", draft, true, true)
+              }
+            >
+              Test &amp; repair with AI
+            </button>
+          )}
         </div>
       )}
       {!viewer && (

@@ -253,3 +253,69 @@ test("Groq credentials are isolated from Gemini settings", async () => {
   assert.equal(c.model, "openai/gpt-oss-120b");
   assert.equal(providerConfig({ ...e, GROQ_API_KEY: " " }).key, e.AI_KEY);
 });
+test("LeafClock regressions identify faulty files and reject broken bindings", async () => {
+  const { contract, fileFor } = await import("./core/qa.js");
+  const doc = JSON.parse(source);
+  doc.spec.aiCustom = true;
+  for (const [path, code] of [
+    ["routes.js", "stmt.run([id]);"],
+    ["routes.js", "stmt.lastInsertRowid"],
+    ["src/app.js", "const {page}=screen;"],
+    ["src/app.js", "if(screen.page){}"],
+  ]) {
+    const bad = { ...doc, files: { ...doc.files, [path]: code } };
+    assert.throws(
+      () => contract(bad),
+      (e) => fileFor(e.message) === path,
+    );
+  }
+});
+test("A failed check does not overwrite the previous snapshot", async () => {
+  const { verifyJob } = await import("./core/qa.js");
+  const before = source,
+    events = [];
+  await assert.rejects(
+    verifyJob(
+      { use_ai: false },
+      source,
+      { repairs: 0 },
+      async (...a) => events.push(a),
+      async () => ({ stage: "test", error: "src/app.js: controlled failure" }),
+    ),
+    /controlled failure/,
+  );
+  assert.equal(events.at(-1)[0], "test failed");
+  assert.equal(source, before);
+});
+test("Groq schemas constrain generated files to the requested paths", async () => {
+  const { fileSchema } = await import("./core/provider.js");
+  const f = fileSchema(["src/app.js"]).json_schema;
+  assert.equal(f.strict, true);
+  assert.equal(f.schema.properties.files.additionalProperties, false);
+  assert.deepEqual(f.schema.properties.files.required, ["src/app.js"]);
+});
+
+test("New custom domain migrations keep shared authentication tables once", async () => {
+  const { withBaseTables } = await import("./core/provider.js");
+  const base = "CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY);";
+  const merged = withBaseTables(
+    base,
+    "CREATE TABLE IF NOT EXISTS leads(id INTEGER);",
+  );
+  assert.equal(withBaseTables(base, merged), merged);
+  assert.ok(merged.startsWith(base) && merged.includes("leads"));
+});
+test("Custom projects cannot redefine shared registration", async () => {
+  const { contract } = await import("./core/qa.js");
+  assert.throws(
+    () =>
+      contract({
+        spec: { aiCustom: true },
+        files: {
+          "src/app.js": "",
+          "routes.js": 'app.post("/api/register", handler)',
+        },
+      }),
+    /duplicate auth/,
+  );
+});

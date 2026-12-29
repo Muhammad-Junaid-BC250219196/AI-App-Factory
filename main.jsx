@@ -157,6 +157,7 @@ function App() {
     [rec, listen] = state(null),
     [lang, speak] = state("en-US"),
     [pending, wait] = state(false),
+    [progress, progressTo] = state(""),
     [ai, mode] = state(false);
   let field = useRef(),
     u = d.u,
@@ -225,23 +226,41 @@ function App() {
     await refresh();
     if (["switch", "logout", "login", "register"].includes(a)) nav("Home");
   }
-  const build = attempt(async (text = prompt, source = file) => {
-    if (pending || busy(rows.at(-1))) return;
-    wait(true);
-    try {
-      let r = await api("build" + (pid ? "/" + pid : ""), {
-        prompt: text,
-        requestKey: crypto.randomUUID(),
-        target,
-        source,
-        ai: !!d.ai && ai && !source,
-      });
-      nav("Studio", r.project);
-      await refresh();
-    } finally {
-      wait(false);
-    }
-  });
+  const build = attempt(
+    async (text = prompt, source = file, verify = false, repair = false) => {
+      if (pending || busy(rows.at(-1))) return;
+      wait(true);
+      const requestKey = crypto.randomUUID();
+      let stopped = false;
+      progressTo("Submitting request…");
+      const timer = browserOnly
+        ? null
+        : setInterval(async () => {
+            try {
+              const [current] = await api("progress/" + requestKey);
+              if (current && !stopped)
+                progressTo(current.stage + " · " + current.message);
+            } catch {}
+          }, 1500);
+      try {
+        let r = await api("build" + (pid ? "/" + pid : ""), {
+          prompt: text,
+          requestKey,
+          verify,
+          target,
+          source,
+          ai: !!d.ai && (repair || (ai && !source)),
+        });
+        nav("Studio", r.project);
+        await refresh();
+      } finally {
+        stopped = true;
+        clearInterval(timer);
+        progressTo("");
+        wait(false);
+      }
+    },
+  );
   function voice() {
     if (rec) {
       rec.stop();
@@ -298,6 +317,11 @@ function App() {
   );
   const composer = (
     <div className="composer">
+      {pending && (
+        <div className="phase-status" role="status">
+          {progress}
+        </div>
+      )}
       {d.ai && ai && (
         <small>
           AI sends your prompt and current source to the provider. Usage charges
@@ -648,7 +672,20 @@ function App() {
             </section>
           </>
         ) : studio ? (
-          <Studio {...{ rows, composer, build, pid, viewer, type, lang }} />
+          <Studio
+            {...{
+              rows,
+              composer,
+              build,
+              pid,
+              viewer,
+              type,
+              lang,
+              pending,
+              canRun: !!d.sandbox,
+              canFix: !!d.ai,
+            }}
+          />
         ) : (
           <section className="content panel">
             <h1>{page}</h1>
@@ -900,6 +937,15 @@ function App() {
             )}
             {page === "Admin" && d.admin && (
               <>
+                <h3>System activity</h3>
+                <div className="metrics">
+                  {Object.entries(d.admin.metrics || {}).map(([k, v]) => (
+                    <div key={k}>
+                      <b>{v}</b>
+                      <small>{k.replaceAll("_", " ")}</small>
+                    </div>
+                  ))}
+                </div>
                 <h3>Generation settings</h3>
                 <p>
                   {d.admin.settings.database} · Fallback{" "}
@@ -949,6 +995,38 @@ function App() {
                         name="advanced"
                         defaultValue={d.admin.settings.advanced || ""}
                         placeholder="Server default"
+                      />
+                    </label>
+                    <label>
+                      Sandbox checks
+                      <select
+                        name="sandbox"
+                        defaultValue={
+                          d.admin.settings.sandbox_enabled ? "on" : "off"
+                        }
+                      >
+                        <option>on</option>
+                        <option>off</option>
+                      </select>
+                    </label>
+                    <label>
+                      Repair attempts per stage
+                      <input
+                        name="repairs"
+                        type="number"
+                        min="0"
+                        max="3"
+                        defaultValue={d.admin.settings.repairs}
+                      />
+                    </label>
+                    <label>
+                      VM lifetime in seconds
+                      <input
+                        name="seconds"
+                        type="number"
+                        min="120"
+                        max="600"
+                        defaultValue={d.admin.settings.sandbox_seconds}
                       />
                     </label>
                     <label>
@@ -1017,7 +1095,18 @@ function App() {
     </div>
   );
 }
-function Studio({ rows, composer, build, pid, viewer, type, lang }) {
+function Studio({
+  rows,
+  composer,
+  build,
+  pid,
+  viewer,
+  type,
+  lang,
+  pending,
+  canRun,
+  canFix,
+}) {
   let [tab, show] = state("Preview"),
     [width, size] = state("100%"),
     [draft, edit] = state(""),
@@ -1178,7 +1267,11 @@ function Studio({ rows, composer, build, pid, viewer, type, lang }) {
           <ProjectPanel
             key={v.id}
             {...{ draft, edit, tab, viewer, build }}
-            busy={busy(rows.at(-1))}
+            busy={pending || busy(rows.at(-1))}
+            preview={v.preview}
+            canRun={canRun}
+            canFix={canFix}
+            logs={v.logs}
             original={v.source}
           />
         ) : (

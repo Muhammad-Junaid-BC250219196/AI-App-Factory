@@ -35,6 +35,14 @@ export function selectFiles(j, doc) {
       selected.add("routes.js");
       selected.add("src/app.js");
     }
+    if (/module|entity|crud/i.test(j.prompt))
+      for (const file of [
+        "src/app.js",
+        "src/style.css",
+        "routes.js",
+        "migration.sql",
+      ])
+        selected.add(file);
     if (/database|schema|columns?|table/i.test(j.prompt))
       selected.add("migration.sql");
     if (!selected.size) selected.add("src/app.js");
@@ -55,15 +63,30 @@ export async function modelPatch(j, doc, validate) {
     settings.standard ||
     config.model;
   const pricing = JSON.parse(env.AI_RATES || "{}");
-  const deadline = Date.now() + (env.VERCEL ? 47000 : 125000);
-  let attempt = 0,
+  const deadline = j.deadline
+    ? Math.min(j.deadline, Date.now() + 130000)
+    : Date.now() + (env.VERCEL ? 47000 : 125000);
+  let attempt = j.fix
+      ? Number(
+          (await q("select count(*) n from model_calls where job=$1", j.id))[0]
+            .n,
+        )
+      : 0,
     fallback = false;
   async function ask(task, instruction, stage, max) {
     const payload = JSON.stringify(task);
     if (payload.length > Number(env.AI_CHAR_LIMIT || 60000))
       throw Error("Context budget exceeded. Select fewer files.");
+    let retries = 0;
     for (;;) {
       const n = attempt++;
+      await j.log?.(
+        stage,
+        "Sending " +
+          stage +
+          " request · " +
+          Object.keys(task.files || {}).join(", "),
+      );
       const endpoint = fallback ? new URL(env.AI_FALLBACK_URL) : url;
       if (
         endpoint.protocol !== "https:" ||
@@ -171,7 +194,13 @@ export async function modelPatch(j, doc, validate) {
                 max_completion_tokens: groq
                   ? Math.min(max, stage === "backend" ? 2400 : 3600)
                   : max,
-                response_format: { type: "json_object" },
+                response_format:
+                  groq &&
+                  name.startsWith("openai/gpt-oss-") &&
+                  task.files &&
+                  ["backend", "frontend", "repair", "revision"].includes(stage)
+                    ? fileSchema(Object.keys(task.files))
+                    : { type: "json_object" },
                 messages: [
                   { role: "system", content: instruction },
                   { role: "user", content: payload },
@@ -181,8 +210,41 @@ export async function modelPatch(j, doc, validate) {
         );
         if (!r.ok) {
           status = "Provider HTTP " + r.status;
+          if (
+            groq &&
+            retries < Math.min(2, settings.repairs) &&
+            [400, 429, 503].includes(r.status)
+          ) {
+            const detail = await r.json().catch(() => null);
+            const pause =
+              r.status === 429
+                ? Math.max(
+                    12,
+                    Math.ceil(Number(r.headers.get("retry-after") || 60)),
+                  ) *
+                    1000 +
+                  2000
+                : 1500;
+            if (
+              (r.status !== 400 ||
+                detail?.error?.code === "json_validate_failed") &&
+              pause > 0 &&
+              pause < 70000 &&
+              Date.now() + pause + 10000 < deadline
+            ) {
+              retries++;
+              await j.log?.(
+                "retry",
+                status + " · retry in " + Math.ceil(pause / 1000) + " seconds",
+              );
+              await new Promise((resolve) => setTimeout(resolve, pause));
+              continue;
+            }
+          }
           if (native)
             status += " · " + geminiError(await r.json().catch(() => null));
+          if (r.status === 429)
+            status += " · provider quota reached; wait before retrying";
           retry = r.status === 429 || r.status === 408 || r.status >= 500;
           throw Error(status);
         }
@@ -288,6 +350,45 @@ export async function modelPatch(j, doc, validate) {
   const max = Number(env.AI_OUTPUT_LIMIT || 6000);
   if (!Number.isSafeInteger(max) || max < 100 || max > 16000)
     throw Error("Invalid model token limit");
+  if (j.fix) {
+    const { file, error } = j.fix;
+    const result = await ask(
+      {
+        error,
+        file,
+        source: doc.files[file],
+        brief: j.prompt.slice(0, 700),
+        schema: doc.files["migration.sql"],
+        api: doc.spec.architecture?.api,
+      },
+      "Correct this actual failed test. Return JSON {reason:string,source:string} with the root cause and complete content of only the affected file. Preserve other features. Node 24 node:sqlite positional bindings. For Express use auth as middleware, never call auth(). req.user.id is available. Never implement login or registration; shared runtime implements both. Use start({pages,private:pages,render,submit,click}) with render(screen,go) receiving a string; never redefine text, main, action, input, form or api. base.js render receives a string. No markdown or credentials.",
+      "repair",
+      max,
+    );
+    if (typeof result.source !== "string")
+      throw Error("Repair response missing source");
+    await j.log?.("diagnosis", String(result.reason || error).slice(0, 250));
+    return { files: { [file]: result.source } };
+  }
+  if (!j.source && doc.spec.kind === "racing") {
+    const r = await ask(
+      { request: j.prompt },
+      "Design a custom circuit for this request. Return JSON with a short title, laps (integer 1-5), obstacles (integer 3-12), paint (hex #RRGGBB), and objectives (short string). The supported engine is a Three.js closed circuit race with collision penalties and checkpoint scoring.",
+      "circuit",
+      650,
+    );
+    return {
+      challenge: {
+        title: String(r.title || "Circuit").slice(0, 60),
+        laps: Math.max(1, Math.min(5, parseInt(r.laps) || 3)),
+        obstacles: Math.max(3, Math.min(12, parseInt(r.obstacles) || 6)),
+        paint: /^#[0-9a-f]{6}$/i.test(r.paint)
+          ? parseInt(r.paint.slice(1), 16)
+          : 0xfc6238,
+        objectives: String(r.objectives || "").slice(0, 250),
+      },
+    };
+  }
   if (doc.legacy) {
     const result = await ask(
       { request: j.prompt, source: j.source },
@@ -315,7 +416,7 @@ export async function modelPatch(j, doc, validate) {
   if (fresh) {
     const architecture = await ask(
       context,
-      'Plan this specific app on the specified stack. Return JSON {"features":["..."],"design":"...","api":["method, path, request and response"],"entities":["..."],"tests":["..."]}. Include constraints and user workflows. No implementation code.',
+      'Plan this specific app on the specified stack. Authentication is already implemented at /api/auth and /api/logout with a users table and bearer sessions. Only plan application-specific routes and entities. Never add a separate login or registration endpoint. Return JSON {"features":["..."],"design":"...","api":["method, path, request and response"],"entities":["..."],"tests":["..."]}. Include intended users, access roles, validation, entities, dependencies, module order, conflicts, UI design, security and user workflows. No implementation code.',
       "architecture",
       1400,
     );
@@ -340,12 +441,36 @@ export async function modelPatch(j, doc, validate) {
   for (const paths of groups) {
     const files = Object.fromEntries(paths.map((p) => [p, doc.files[p]]));
     let task = { ...context, shared, files, implemented: changes };
-    if (config.groq && fresh) {
+    if (config.groq) {
+      if (fresh && paths.includes("routes.js")) {
+        task.spec = {
+          name: doc.spec.name,
+          entities: doc.spec.architecture?.entities,
+          api: doc.spec.architecture?.api,
+        };
+      }
+      if (fresh && !paths.includes("routes.js")) {
+        if (doc.spec.kind !== "business") delete files["src/index.html"];
+        files["src/style.css"] =
+          "/* Return responsive styles for the complete app */";
+        task.spec = {
+          name: doc.spec.name,
+          features: doc.spec.features,
+          design: doc.spec.design,
+        };
+      }
+      if (!fresh) {
+        task.spec = {
+          name: doc.spec.name,
+          features: doc.spec.features,
+          api: doc.spec.architecture?.api,
+        };
+      }
       // Avoid resending both fixed runtimes on every free-tier call.
       task.shared = paths.includes("routes.js")
         ? {
             server:
-              "Express app with JSON middleware, POST /api/auth and /api/logout already registered. auth middleware sets req.user.id. valid(condition,message,status=400); str(value,max=120); db is DatabaseSync. Pass positional parameters separately, never an array. Example: const {lastInsertRowid}=db.prepare(sql).run(req.user.id,name); use .get(id) and .all(req.user.id). Every authenticated record needs owner uid, filter all reads and writes by req.user.id. Use /api/ prefix.",
+              "Express app with JSON middleware, POST /api/auth and /api/logout already registered. auth is Express middleware. Never call auth(). Example app.get('/api/items',auth,(req,res)=>{res.json(db.prepare('select * from items where uid=?').all(req.user.id))}). valid(condition,message,status=400); str(value,max=120); db is DatabaseSync. Pass positional parameters separately, never an array. Example: const {lastInsertRowid}=db.prepare(sql).run(req.user.id,name); use .get(id) and .all(req.user.id). Every authenticated record needs owner uid, filter all reads and writes by req.user.id. Use /api/ prefix.",
           }
         : {
             client:
@@ -365,11 +490,11 @@ export async function modelPatch(j, doc, validate) {
     }
     const instruction =
       fresh && paths.includes("routes.js")
-        ? 'Implement ONLY the server stage of the planned application. Other stages implement the UI separately. Return a JSON object {"files":{"migration.sql":"complete SQLite SQL","routes.js":"complete JavaScript"}}. Keep supplied base tables exactly and append CREATE TABLE IF NOT EXISTS statements. Implement the planned API with Express 5 and node:sqlite DatabaseSync. Use no markdown fences or comments before the export. Begin routes.js with export function routes({app,db,auth,owner,str,valid}) { and close the function. Parameterize all SQL, validate inputs, enforce ownership for private data. No placeholders, secrets or extra dependencies.'
+        ? 'Fit the response under 2100 tokens. Implement ONLY the server stage of the planned application. Other stages implement the UI separately. Return a JSON object {"files":{"migration.sql":"complete SQLite SQL","routes.js":"complete JavaScript"}}. Return only new domain CREATE TABLE IF NOT EXISTS statements. The runtime automatically prepends the supplied users and sessions tables. Never create login/register/logout handlers or user tables. auth is a middleware function, use app.get(path,auth,handler). Expose GET and POST routes; use POST for updates/deletes. Implement the planned API with Express 5 and node:sqlite DatabaseSync. Use no markdown fences or comments before the export. Begin routes.js with export function routes({app,db,auth,owner,str,valid}) { and close the function. Parameterize all SQL, validate inputs, enforce ownership for private data. No placeholders, secrets or extra dependencies.'
         : fresh
-          ? 'Implement ONLY the frontend stage. Return JSON {"files":{"src/app.js":"complete JS","src/style.css":"complete CSS"}}. You may also replace supplied HTML files only if retaining their exact script tags, title, main, nav, output and meta tags. Use classic browser JS and the shared base.js contract. Match endpoints in implemented routes.js. Implement accessible responsive UI and real interactions, escape user input, keep it concise. No imports, secrets, placeholders, mock APIs or external assets.'
+          ? 'Implement ONLY the frontend stage. Fit the full response under 2900 tokens. Keep existing HTML and prefer base styles. Return JSON {"files":{"src/app.js":"complete JS","src/style.css":"complete CSS"}}. You may also replace supplied HTML files only if retaining their exact script tags, title, main, nav, output and meta tags. Use classic browser JS and the shared base.js contract. Reuse existing login registration by setting private equal to pages for private apps. Never create separate signup screens. Use start exactly once. Do not define any of the shared names. Match endpoints in implemented routes.js. Implement accessible responsive UI and real interactions, escape user input, keep it concise. No imports, secrets, placeholders, mock APIs or external assets.'
           : 'Return JSON {"files":{"path":"complete file content"}}. Only change paths in files, never implemented or shared. Preserve unrelated features and existing APIs. Use the shared Node 24 Express 5 SQLite runtime and existing auth, retain all base SQL. Export function routes({app,db,auth,owner,str,valid}) from routes.js. Use idempotent SQL. Browser code must use existing base.js helpers as classic scripts with start, preserve HTML structure, config, main, nav, output and external script tags. Implement real behavior, responsive accessible UI and input validation. No secrets, remote scripts, placeholders, simulated APIs, new dependencies or wagering. For new projects implement every supplied file. For unsupported requests return {"error":"unsupported"}.';
-    for (let i = 0; i < 2; i++) {
+    for (let i = 0; i <= settings.repairs; i++) {
       const output = await ask(
         task,
         i
@@ -395,6 +520,12 @@ export async function modelPatch(j, doc, validate) {
         )
       )
         throw Error("Change outside selected files");
+      if (fresh && patch["migration.sql"]) {
+        patch["migration.sql"] = withBaseTables(
+          doc.files["migration.sql"],
+          patch["migration.sql"],
+        );
+      }
       Object.assign(changes, patch);
       try {
         const combined = { ...doc.files, ...changes };
@@ -411,12 +542,18 @@ export async function modelPatch(j, doc, validate) {
         )
           throw Error("routes.js: missing routes implementation");
         validate({ ...doc, files: combined });
+        if (i)
+          await j.log?.(
+            "retest",
+            "Revalidated " + Object.keys(patch).join(", "),
+          );
         break;
       } catch (e) {
         const failed = Object.keys(patch).find((p) =>
           e.message.startsWith(p + ":"),
         );
-        if (i || !failed) throw e;
+        await j.log?.("validation failed", e.message);
+        if (i >= settings.repairs || !failed) throw e;
         task = {
           request: "Repair only this validation failure",
           error: e.message,
@@ -430,4 +567,35 @@ export async function modelPatch(j, doc, validate) {
       Object.entries(changes).filter(([p, v]) => doc.files[p] !== v),
     ),
   };
+}
+
+// Strict structured outputs avoid malformed JSON on long code completions.
+export function fileSchema(paths) {
+  const files = {
+    type: "object",
+    additionalProperties: false,
+    required: paths,
+    properties: Object.fromEntries(
+      paths.map((path) => [path, { type: "string" }]),
+    ),
+  };
+  return {
+    type: "json_schema",
+    json_schema: {
+      name: "source_files",
+      strict: true,
+      schema: {
+        type: "object",
+        additionalProperties: false,
+        required: ["files"],
+        properties: { files },
+      },
+    },
+  };
+}
+
+export function withBaseTables(base, domain) {
+  if (domain.includes(base.trim())) return domain;
+  // Domain SQL is executed only inside the isolated VM or a separate export.
+  return base.trim() + "\n" + domain.trim();
 }

@@ -1,5 +1,7 @@
 # AI App Factory · engineering handoff
 
+[Phase 3 sandbox, automated repair and verification guide](PHASE3.md)
+
 [Phase 2 audit, activation and verification](PHASE2.md) supersedes earlier provider and database setup notes.
 
 [Portable single-file edition](PORTABLE.md) · Build with `npm run portable`.
