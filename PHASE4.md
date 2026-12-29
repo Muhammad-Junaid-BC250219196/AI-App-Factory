@@ -40,3 +40,7 @@ Added platform filter, latest job status, schema and API details and Home attach
 ## 8. Export
 
 ZIP snapshot and secret-pattern test passed. New multi-file ZIPs include factory.json, .env.example, .gitignore and DEPLOY.md. Home accepts an extracted snapshot, not arbitrary archives. The test compared all files and validated restored source. The snapshot carries project instructions and should be private. Runtime data and sessions are excluded. Pattern checks cannot identify every possible secret. Node and SQLite apps require persistent hosting. No generated app was automatically published.
+
+## 9. Administration
+
+Added organization and total project counts, running sandbox job count, daily provider failures, latest model call and monthly remaining builds. These are observed calls, not a synthetic availability claim. Build and disposable PostgreSQL tests passed. No live owner was granted root access. Existing plan and token limits remain active, no billing setup changes.

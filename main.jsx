@@ -953,6 +953,12 @@ function App() {
                 )}
                 {d.modelBudget && (
                   <p>
+                    Builds remaining this month ·{" "}
+                    {Math.max(0, u.builds - d.stats.length)} of {u.builds}
+                  </p>
+                )}
+                {d.modelBudget && (
+                  <p>
                     Model tokens used or reserved · {d.modelBudget.spent} /{" "}
                     {d.modelBudget.limit}
                   </p>
@@ -1012,6 +1018,30 @@ function App() {
                     </div>
                   ))}
                 </div>
+                <h3>Service status</h3>
+                <p>
+                  AI provider ·{" "}
+                  {d.admin.settings.providerConfigured
+                    ? "Configured"
+                    : "Missing credentials"}
+                </p>
+                <p>
+                  Latest model call ·{" "}
+                  {d.admin.settings.lastCall
+                    ? [
+                        d.admin.settings.lastCall.model,
+                        d.admin.settings.lastCall.status,
+                        new Date(
+                          d.admin.settings.lastCall.created,
+                        ).toLocaleString(),
+                      ].join(" · ")
+                    : "No requests recorded"}
+                </p>
+                <p>
+                  Sandbox ·{" "}
+                  {d.admin.settings.sandbox_enabled ? "Enabled" : "Off"} ·{" "}
+                  {d.admin.settings.sandboxCapacity} requested builds per hour
+                </p>
                 <h3>Generation settings</h3>
                 <p>
                   {d.admin.settings.database} · Fallback{" "}

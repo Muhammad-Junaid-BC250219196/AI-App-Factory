@@ -592,13 +592,20 @@ app.get("/api/state", async (req, res) => {
       ? {
           metrics: (
             await q(
-              "select (select count(*) from users) users,(select count(distinct uid) from sessions where expires>now()) active_sessions,(select count(*) from projects where deleted_at is null) projects,(select count(*) from jobs where status='Checked') checked,(select count(*) from jobs where status='Failed') failed,(select count(*) from project_logs where stage='repair') repairs,(select count(*) from project_logs where stage='build failed') build_failures,(select count(*) from project_logs where stage='test failed') test_failures,(select count(*) from project_logs where stage='preview') previews",
+              "select (select count(*) from orgs) organizations,(select count(*) from projects) total_projects,(select count(*) from jobs where status='Building' and run_checks) sandbox_jobs,(select count(*) from model_calls where status not in ('OK','Pending') and created>=now()-interval '24 hours') provider_errors_24h,(select count(*) from users) users,(select count(distinct uid) from sessions where expires>now()) active_sessions,(select count(*) from projects where deleted_at is null) projects,(select count(*) from jobs where status='Checked') checked,(select count(*) from jobs where status='Failed') failed,(select count(*) from project_logs where stage='repair') repairs,(select count(*) from project_logs where stage='build failed') build_failures,(select count(*) from project_logs where stage='test failed') test_failures,(select count(*) from project_logs where stage='preview') previews",
             )
           )[0],
           settings: {
             ...settings,
             budget: settings.budget || Number(env.AI_MONTHLY_TOKENS || 200000),
             providerConfigured: !!configured(),
+            lastCall:
+              (
+                await q(
+                  "select model,status,created from model_calls order by created desc limit 1",
+                )
+              )[0] || null,
+            sandboxCapacity: Number(env.SANDBOX_HOURLY_LIMIT || 25),
             database: env.DATABASE_URL
               ? "PostgreSQL connected"
               : "Embedded database",
