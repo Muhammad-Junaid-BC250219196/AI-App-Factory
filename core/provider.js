@@ -73,7 +73,14 @@ export async function modelPatch(j, doc, validate) {
         endpoint.hash
       )
         throw Error("Unsafe provider URL");
-      const name = fallback ? env.AI_FALLBACK_MODEL || model : model;
+      const groq = config.groq && !fallback;
+      const name = fallback
+        ? env.AI_FALLBACK_MODEL || model
+        : groq &&
+            model === config.model &&
+            ["architecture", "backend"].includes(stage)
+          ? "openai/gpt-oss-20b"
+          : model;
       const rates = pricing[name],
         cap = Number(settings.budget || env.AI_MONTHLY_TOKENS || 200000);
       const reserve = Buffer.byteLength(instruction + payload) + max + 128;
@@ -158,7 +165,12 @@ export async function modelPatch(j, doc, validate) {
               native?.body ??
               JSON.stringify({
                 model: name,
-                max_completion_tokens: max,
+                ...(groq && name.startsWith("openai/gpt-oss-")
+                  ? { reasoning_effort: "low" }
+                  : {}),
+                max_completion_tokens: groq
+                  ? Math.min(max, stage === "backend" ? 2400 : 3600)
+                  : max,
                 response_format: { type: "json_object" },
                 messages: [
                   { role: "system", content: instruction },
@@ -328,6 +340,18 @@ export async function modelPatch(j, doc, validate) {
   for (const paths of groups) {
     const files = Object.fromEntries(paths.map((p) => [p, doc.files[p]]));
     let task = { ...context, shared, files, implemented: changes };
+    if (config.groq && fresh) {
+      // Avoid resending both fixed runtimes on every free-tier call.
+      task.shared = paths.includes("routes.js")
+        ? {
+            server:
+              "Express app with JSON middleware, POST /api/auth and /api/logout already registered. auth middleware sets req.user.id. valid(condition,message,status=400); str(value,max=120); db is DatabaseSync. Use /api/ prefix.",
+          }
+        : {
+            client:
+              "base.js defines $, main, text(v) for escaping, input(label,name,type,value), action(a,label,value), form(id,body,submit), report(message,error), async api(path,body) prepends /api/ and posts if body provided. Call start({pages:['Home'], initial:'Home',private:[],async render(screen,go){},async click(a,v,go){},async submit(id,data,go){}}). Do not redeclare helpers.",
+          };
+    }
     if (explain) {
       const reply = await ask(
         task,

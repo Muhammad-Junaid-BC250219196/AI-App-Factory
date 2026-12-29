@@ -238,3 +238,18 @@ test("Gemini uses native JSON requests, counts usage and redacts error text", as
     "SERVICE_DISABLED",
   );
 });
+
+test("Groq credentials are isolated from Gemini settings", async () => {
+  const { providerConfig } = await import("./core/credentials.js");
+  const e = {
+    AI_KEY: "google-fixture",
+    AI_URL: "https://generativelanguage.googleapis.com/v1beta/openai",
+    AI_MODEL: "gemini",
+    GROQ_API_KEY: "groq-fixture",
+  };
+  const c = providerConfig(e);
+  assert.equal(c.key, "groq-fixture");
+  assert.equal(c.base, "https://api.groq.com/openai/v1");
+  assert.equal(c.model, "openai/gpt-oss-120b");
+  assert.equal(providerConfig({ ...e, GROQ_API_KEY: " " }).key, e.AI_KEY);
+});

@@ -1,5 +1,12 @@
 // Resolve the deployment token only for the fixed Gateway origin.
 export function providerConfig(env = process.env) {
+  if (env.GROQ_API_KEY?.trim())
+    return {
+      key: env.GROQ_API_KEY.trim(),
+      base: "https://api.groq.com/openai/v1",
+      model: "openai/gpt-oss-120b",
+      groq: true,
+    };
   if (env.AI_KEY)
     return {
       key: env.AI_KEY,
