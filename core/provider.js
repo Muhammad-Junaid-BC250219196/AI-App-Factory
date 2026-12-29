@@ -361,7 +361,10 @@ export async function modelPatch(j, doc, validate) {
         schema: doc.files["migration.sql"],
         api: doc.spec.architecture?.api,
       },
-      "Correct this actual failed test. Return JSON {reason:string,source:string} with the root cause and complete content of only the affected file. Preserve other features. Node 24 node:sqlite positional bindings. For Express use auth as middleware, never call auth(). req.user.id is available. Never implement login or registration; shared runtime implements both. Use start({pages,private:pages,render,submit,click}) with render(screen,go) receiving a string; never redefine text, main, action, input, form or api. base.js render receives a string. No markdown or credentials.",
+      "Correct this actual failed test. Return JSON {reason:string,source:string} with the root cause and complete content of only the affected file. Preserve other features. No markdown or credentials. " +
+        (file === "src/app.js"
+          ? "Browser script only. There is no auth function, auth object or middleware in the browser. Never create login/register pages. For private apps call start({pages,private:pages,render,submit,click}) once with pages an array of strings. base.js handles registration and sign-in, then invokes render(screen,go) with a string. Replace main.innerHTML in render. Use api(path,body) with relative path, no /api/ prefix. It attaches the session automatically. Do not redefine shared helpers text, main, action, input, form, start or api."
+          : "Node 24 node:sqlite positional bindings. For Express use auth as middleware, never call auth(). req.user.id is available. Never implement login or registration. Shared runtime implements both."),
       "repair",
       max,
     );
