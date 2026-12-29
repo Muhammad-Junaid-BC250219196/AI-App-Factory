@@ -1,5 +1,24 @@
 {
-  "name":"factory-native-journal","version":"1.0.0","private":true,"main":"node_modules/expo/AppEntry.js",
-  "scripts":{"start":"expo start","android":"expo run:android","ios":"expo run:ios","test":"node --test api.test.mjs","bundle":"expo export --platform android --platform ios --max-workers 1"},
-  "dependencies":{"expo":"~54.0.33","react":"19.1.0","react-native":"0.81.5","react-native-safe-area-context":"~5.6.0"}
+  "name": "factory-native-journal",
+  "version": "1.0.0",
+  "private": true,
+  "main": "index.js",
+  "scripts": {
+    "start": "expo start",
+    "android": "expo run:android",
+    "ios": "expo run:ios",
+    "test": "node --test api.test.mjs",
+    "bundle": "expo export --platform android --platform ios --max-workers 1"
+  },
+  "dependencies": {
+    "expo": "~58.1.5",
+    "react": "19.3.0",
+    "react-native": "0.88.2",
+    "react-native-safe-area-context": "5.11.1"
+  },
+  "overrides": {
+    "@expo/fingerprint": {
+      "minimatch": "11.0.31"
+    }
+  }
 }

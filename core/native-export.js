@@ -17,6 +17,8 @@ export function nativeFiles(spec, files) {
   };
   for (const file of [
     "package.json",
+    "package-lock.json",
+    "index.js",
     "App.js",
     "api.mjs",
     "api.test.mjs",

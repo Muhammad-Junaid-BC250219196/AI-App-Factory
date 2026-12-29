@@ -447,6 +447,8 @@ test("Expo journal and static deployment exports have required files", async () 
       "Expo mobile journal",
       [
         "native/package.json",
+        "native/package-lock.json",
+        "native/index.js",
         "native/App.js",
         "native/api.mjs",
         "native/app.json",
