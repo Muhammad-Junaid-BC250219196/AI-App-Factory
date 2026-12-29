@@ -250,6 +250,26 @@ export default function ProjectPanel({
             </p>
           </article>
           <article>
+            {files["migration.sql"] && (
+              <details>
+                <summary>Database schema</summary>
+                <pre>{files["migration.sql"]}</pre>
+              </details>
+            )}
+            {files["routes.js"] && (
+              <details>
+                <summary>API endpoints</summary>
+                <pre>
+                  {[
+                    ...files["routes.js"].matchAll(
+                      /app\.(get|post|put|delete|patch)\(\s*["']([^"']+)["']/g,
+                    ),
+                  ]
+                    .map((m) => m[1].toUpperCase() + " " + m[2])
+                    .join("\n") || "Review routes.js for dynamic endpoints"}
+                </pre>
+              </details>
+            )}
             <h3>Build stages</h3>
             {doc.stages.map((t) => (
               <p key={t.name}>

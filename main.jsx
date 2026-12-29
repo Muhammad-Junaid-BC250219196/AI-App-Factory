@@ -152,6 +152,7 @@ function App() {
     [fold, toggle] = state(innerWidth < 850),
     [dark, theme] = state(localStorage.dark === "true"),
     [search, filter] = state(""),
+    [category, categoryTo] = state(""),
     [login, sign] = state(false),
     [file, attach] = state(""),
     [rec, listen] = state(null),
@@ -208,6 +209,7 @@ function App() {
     type("");
     attach("");
     filter("");
+    categoryTo("");
     warn("");
     if (innerWidth < 850) toggle(true);
   }
@@ -355,21 +357,43 @@ function App() {
       />
       {file && (
         <button onClick={() => attach("")}>
-          HTML attached <X />
+          {modern(file) ? "Project snapshot" : "HTML"} attached <X />
         </button>
       )}
       <div className="row">
-        <label className="icon" title="Import HTML as source">
+        <label
+          className="icon"
+          title="Import HTML or factory.json from an extracted ZIP"
+        >
           <Paperclip />
           <input
             hidden
             type="file"
-            accept=".html"
+            accept=".html,.json"
             onChange={attempt(async (e) => {
               let f = e.target.files[0];
               if (f) {
                 if (f.size > 150000) throw Error("Maximum 150 KB");
-                attach(await f.text());
+                const raw = await f.text();
+                if (/\.json$/i.test(f.name)) {
+                  if (studio)
+                    throw Error(
+                      "Import from Home to create a separate project.",
+                    );
+                  if (!modern(raw) || !JSON.parse(raw)?.files)
+                    throw Error(
+                      "Select factory.json from an extracted AI App Factory ZIP.",
+                    );
+                  const spec = JSON.parse(raw).spec;
+                  platform(
+                    spec.kind === "mobile"
+                      ? "Mobile"
+                      : spec.kind === "racing"
+                        ? "Game"
+                        : "Web",
+                  );
+                }
+                attach(raw);
                 type("Import " + f.name);
               }
             })}
@@ -466,13 +490,14 @@ function App() {
     </div>
   );
   const projects = d.projects
+    .filter((p) => !category || p.target === category)
     .filter((p) => p.title.toLowerCase().includes(search.toLowerCase()))
     .map((p) => (
       <div key={p.id}>
         <button className="item" onClick={() => nav("Studio", p.id)}>
           <Folder />
           <span className="grow">{p.title}</span>
-          {p.target}
+          {p.target} {p.last_status && <small>{p.last_status}</small>}
           <ChevronRight />
         </button>
         {!browserOnly &&
@@ -700,6 +725,24 @@ function App() {
                   value={search}
                   onChange={(e) => filter(e.target.value)}
                 />
+                <select
+                  aria-label="Filter by platform"
+                  value={category}
+                  onChange={(e) => categoryTo(e.target.value)}
+                >
+                  <option value="">All platforms</option>
+                  {Array.from(new Set(d.projects.map((x) => x.target))).map(
+                    (t) => (
+                      <option key={t}>{t}</option>
+                    ),
+                  )}
+                </select>
+                {!browserOnly && !viewer && (
+                  <p>
+                    To import a project, extract its ZIP and attach factory.json
+                    on Home.
+                  </p>
+                )}
                 {projects.length ? projects : <p>No matching projects</p>}
               </>
             )}

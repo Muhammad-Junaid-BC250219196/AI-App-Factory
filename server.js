@@ -570,7 +570,7 @@ app.get("/api/state", async (req, res) => {
         )
       : null,
     projects: await q(
-      "select * from projects where org=$1 and deleted_at is null order by updated desc",
+      "select p.*,(select j.status from jobs j where j.project=p.id order by j.created desc limit 1) last_status from projects p where p.org=$1 and p.deleted_at is null order by p.updated desc",
       o,
     ),
     members: await q(

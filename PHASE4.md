@@ -32,3 +32,7 @@ Added role_label, allow_ai and allow_manage to members without changing existing
 ## 6. VM checks
 
 The disposable VM now runs a two-user isolation and revocation test for compiled record workspaces. Its helper passed on both locally built CRM and SaaS outputs. Browser and API errors remain bounded. No TypeScript or native runner is installed.
+
+## 7. Workspace
+
+Added platform filter, latest job status, schema and API details and Home attachment support for an extracted factory.json snapshot. Build passed. Existing editor, voice dictation, preview, search, saved versions and theme controls retained. Dictation requires browser support. Platform categories are not arbitrary tags.
