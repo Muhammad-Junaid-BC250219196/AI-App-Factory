@@ -164,6 +164,11 @@ test("Factory integration", async (t) => {
           assert.equal(JSON.parse(list[0].source).spec.kind, "crm");
           const next = await job("Change accent color to teal", first.project);
           assert.match(JSON.parse(next.source).files["src/style.css"], /teal/);
+          const stale = await a("build/" + first.project, {
+            baseVersion: list[0].id, source: list[0].source, prompt: "Manual checkpoint",
+          }, 409);
+          assert.match(stale.error, /newer version/);
+          assert.equal((await a("project/" + first.project)).at(-1).id, next.id);
           const files = await a(
             "project/" + first.project + "?download=" + next.id,
           );

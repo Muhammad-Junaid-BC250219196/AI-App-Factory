@@ -1,3 +1,4 @@
+import { changedFiles } from "./core/revisions.js";
 import { promptError, circuitScope } from "./core/brief.js";
 import { plan } from "./core/plan.js";
 import ProjectPanel from "./ProjectPanel.jsx";
@@ -160,6 +161,7 @@ function App() {
     [rec, listen] = state(null),
     [lang, speak] = state("en-US"),
     [pending, wait] = state(false),
+    [revision, reloadVersions] = state(0),
     [progress, progressTo] = state(""),
     [ai, mode] = state(false);
   let field = useRef(),
@@ -203,7 +205,7 @@ function App() {
       cancelled = true;
       clearTimeout(t);
     };
-  }, [pid, pending]);
+  }, [pid, revision]);
   function nav(p, id = "") {
     go(p);
     select(id);
@@ -260,6 +262,7 @@ function App() {
       try {
         let r = await api("build" + (pid ? "/" + pid : ""), {
           prompt: text,
+          baseVersion: pid ? rows.findLast(row => row.source)?.id ?? null : undefined,
           requestKey,
           verify,
           target,
@@ -267,6 +270,7 @@ function App() {
           ai: !!d.ai && (repair || (ai && !source)),
         });
         nav("Studio", r.project);
+        reloadVersions(n => n + 1);
         await refresh();
       } finally {
         stopped = true;
@@ -1479,9 +1483,16 @@ function Studio({
           rows
             .filter((j) => j.source)
             .reverse()
-            .map((j) => (
+            .map((j, index, versions) => (
               <article key={j.id}>
                 {j.prompt} · {new Date(j.created).toLocaleString()}
+                <details>
+                  <summary>File changes</summary>
+                  {changedFiles(versions[index + 1]?.source, j.source).map(({ path, action }) => (
+                    <div key={path}>{action} · <code>{path}</code></div>
+                  ))}
+                  {j.source === versions[index + 1]?.source && <p>Source unchanged</p>}
+                </details>
                 <button
                   onClick={() => {
                     choose(j.id);
@@ -1506,7 +1517,11 @@ function Studio({
         ) : modern(draft) ? (
           <ProjectPanel
             key={v.id}
-            {...{ draft, edit, tab, viewer, build }}
+            {...{ draft, edit, tab, viewer }}
+            build={(...args) => {
+              if (v.id !== last.id) return window.alert("Restore this version before editing it.");
+              return build(...args);
+            }}
             busy={pending || busy(rows.at(-1))}
             preview={v.preview}
             canRun={canRun}
@@ -1572,7 +1587,7 @@ function Studio({
             {!viewer && (
               <button
                 className="purple"
-                disabled={busy(rows.at(-1))}
+                disabled={v.id !== last.id || busy(rows.at(-1))}
                 onClick={() => build("Manual checkpoint", draft)}
               >
                 Save version

@@ -1,3 +1,4 @@
+import { conflict } from "./core/revisions.js";
 import { projectTarget, originalBrief } from "./core/brief.js";
 const key = "app-factory:workspace:1";
 export function workspace(brand) {
@@ -31,6 +32,8 @@ export async function localRequest(path, body, request) {
       rows: [],
     };
   const versions = project.rows.filter((r) => r.source);
+  if (pid && body.baseVersion !== undefined && body.baseVersion !== (versions.at(-1)?.id ?? null))
+    throw Error(conflict);
   const result = await request("local", {
     prompt: body.prompt,
     target: project.target,

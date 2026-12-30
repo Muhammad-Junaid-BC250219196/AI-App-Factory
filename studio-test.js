@@ -52,6 +52,10 @@ try {
       await p.getByText(/Preview running/).waitFor();
       await button("History");
       assert.equal(await p.getByText("Restore", { exact: true }).count(), 2);
+      await p.getByText("File changes", { exact: true }).first().click();
+      const changes = await p.locator("details[open]").first().innerText();
+      assert.match(changes, /Edited · src\/style.css/);
+      assert.doesNotMatch(changes, /routes.js/);
       await button("Preview");
       await p.getByText(/Preview running/).waitFor();
     }

@@ -436,6 +436,15 @@ test("Record fields, domain profiles and migration review", async () => {
     next.files["src/app.js"].split("\n")[0],
     next.files["routes.js"].split("\n")[0],
   );
+  const { changedFiles } = await import("./core/revisions.js");
+  const [extended] = await generate({ source: updated, prompt: "Add a Vendors module" });
+  assert.deepEqual(changedFiles(updated, extended), [
+    { action: "Edited", path: "routes.js" },
+    { action: "Edited", path: "src/app.js" },
+  ]);
+  assert.ok(JSON.parse(extended).spec.architecture.modules.includes("Vendors"));
+  await assert.rejects(generate({ source: extended, prompt: "Add a Vendors module" }), /already exists/);
+  assert.ok(!next.spec.architecture.modules.includes("Vendors"));
   next.files["migration.sql"] += "\nDROP TABLE records;";
   assert.throws(() => check(JSON.stringify(next)), /destructive/);
 });

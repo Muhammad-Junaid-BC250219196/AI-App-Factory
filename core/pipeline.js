@@ -368,7 +368,14 @@ export async function pipeline(j) {
       .match(
         /^add (?:a |an )?([\p{L}\p{N} -]{1,40}) field to ([\p{L} -]{1,40})[.!]?$/iu,
       );
-    if (field && ["crm", "saas"].includes(s.adapter)) {
+    const module = p.trim().match(
+      /^add (?:a |an )?([\p{L}\p{N} -]{1,40}?) (?:records? |crud )?module[.!]?$/iu,
+    );
+    if (!ai && module && ["crm", "saas"].includes(s.adapter) &&
+        !/help|payment|report|auth|billing|login|admin/i.test(module[1])) {
+      changed = extendRecords(doc, module[1]);
+      summary = "Added " + module[1] + " records using existing workspace permissions";
+    } else if (field && ["crm", "saas"].includes(s.adapter)) {
       changed = extendRecords(doc, field[1], field[2]);
       summary =
         "Added " +

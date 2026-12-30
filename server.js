@@ -1,3 +1,4 @@
+import { conflict } from "./core/revisions.js";
 import { promptError, projectTarget, originalBrief } from "./core/brief.js";
 import { configured } from "./core/credentials.js";
 import { verifyJob } from "./core/qa.js";
@@ -525,6 +526,16 @@ app.post("/api/:action{/:pid}", async (req, res) => {
             org,
           );
           if (existing) return existing.project;
+        }
+        if (pid) {
+          const [head] = await run(
+            `select
+              (select j.id from jobs j join versions v using(id)
+               where j.project=$1 order by j.created desc limit 1) as version,
+              exists(select 1 from jobs where project=$1 and status in ('Queued','Building')) as active`,
+            pid,
+          );
+          requireThat(!head.active && (b.baseVersion === undefined || b.baseVersion === head.version), conflict, 409);
         }
         if (b.ai)
           requireThat(
