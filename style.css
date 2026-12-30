@@ -666,3 +666,8 @@ details {
 .guide .row{flex-wrap:wrap}
 .guide button{border:1px solid currentColor;padding:8px 12px;border-radius:10px}
 .quality pre{overflow:auto;max-height:22rem;white-space:pre-wrap;overflow-wrap:anywhere}
+
+.source-change {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:12px;min-width:0}
+.source-change > div {min-width:0}
+.source-change pre {white-space:pre-wrap;overflow-wrap:anywhere;overflow:auto;max-height:350px;padding:12px;background:#fff1f2;color:#881337}
+.source-change > :last-child pre {background:#ecfdf5;color:#065f46}

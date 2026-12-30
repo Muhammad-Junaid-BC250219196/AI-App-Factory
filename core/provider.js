@@ -12,7 +12,10 @@ const chargeable = [
   "migration.sql",
 ];
 export function selectFiles(j, doc) {
-  const available = chargeable.filter((p) => Object.hasOwn(doc.files, p));
+  const available = [
+    ...chargeable,
+    ...Object.keys(doc.files).filter((p) => /^feature-.*\.js$/.test(p)),
+  ].filter((p) => Object.hasOwn(doc.files, p));
   if (!j.source) return available;
   if (
     /^explain\b/i.test(j.prompt) &&
@@ -47,6 +50,14 @@ export function selectFiles(j, doc) {
     if (/database|schema|columns?|table/i.test(j.prompt))
       selected.add("migration.sql");
     if (!selected.size) selected.add("src/app.js");
+  }
+  for (const path of available.filter((p) => p.startsWith("feature-"))) {
+    if (
+      j.prompt.toLowerCase().includes(path.slice(8, -3).replaceAll("_", " "))
+    ) {
+      selected.add(path);
+      selected.add("routes.js");
+    }
   }
   return available.filter((x) => selected.has(x));
 }
@@ -426,10 +437,21 @@ export async function modelPatch(j, doc, validate) {
   };
   const context = {
     request: j.prompt,
-    spec: doc.spec,
+    spec: j.source
+      ? {
+          ...doc.spec,
+          brief: doc.spec.brief?.slice(0, 900),
+          review: doc.spec.review?.slice(0, 6),
+        }
+      : doc.spec,
     memory: doc.changes?.slice(-4),
     prior: j.source ? j.prior : undefined,
     inventory: Object.keys(doc.files),
+    revision: j.revision,
+    dependencies:
+      j.source && doc.files["package.json"]
+        ? Object.keys(JSON.parse(doc.files["package.json"]).dependencies || {})
+        : undefined,
   };
   if (fresh) {
     const architecture = await ask(

@@ -249,6 +249,7 @@ export async function generate(j) {
       spec: { complexity: p.length > 400 ? "advanced" : "simple" },
       legacy: true,
     });
+    if (html.trim() === s.trim()) throw Error("Not implemented. No HTML changes returned.");
     return [html, "AI revision · standalone HTML"];
   }
   let color = p.match(

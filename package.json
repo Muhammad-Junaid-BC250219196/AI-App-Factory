@@ -4,7 +4,7 @@
   "description": "",
   "main": "index.js",
   "scripts": {
-    "test": "node --test --test-concurrency=1 core-test.js test.js",
+    "test": "node --test --test-concurrency=1 core-test.js test.js revision-test.js",
     "build": "vite build && node vendor.js && node policy.js",
     "start": "node server.js",
     "acceptance": "node acceptance.js",

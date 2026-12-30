@@ -1,4 +1,4 @@
-import { changedFiles } from "./core/revisions.js";
+import RevisionDetails from "./RevisionDetails.jsx";
 import { promptError, circuitScope } from "./core/brief.js";
 import { plan } from "./core/plan.js";
 import ProjectPanel from "./ProjectPanel.jsx";
@@ -1383,6 +1383,7 @@ function Studio({
   return (
     <div className="studio">
       <div className="chat">
+        {last && <small>Editing latest saved version · {modern(last.source) ? Object.keys(JSON.parse(last.source).files).length : 1} files</small>}
         <input
           type="search"
           placeholder="Search conversation"
@@ -1480,19 +1481,15 @@ function Studio({
             ))}
         </div>
         {tab === "History" ? (
-          rows
+          <>
+          {rows.filter(j=>j.error).map(j=><article key={j.id}><b>{j.prompt}</b><p>Failed · {j.error}</p></article>)}
+          {rows
             .filter((j) => j.source)
             .reverse()
             .map((j, index, versions) => (
               <article key={j.id}>
                 {j.prompt} · {new Date(j.created).toLocaleString()}
-                <details>
-                  <summary>File changes</summary>
-                  {changedFiles(versions[index + 1]?.source, j.source).map(({ path, action }) => (
-                    <div key={path}>{action} · <code>{path}</code></div>
-                  ))}
-                  {j.source === versions[index + 1]?.source && <p>Source unchanged</p>}
-                </details>
+                <RevisionDetails row={j} prior={versions[index + 1]?.source} />
                 <button
                   onClick={() => {
                     choose(j.id);
@@ -1507,7 +1504,8 @@ function Studio({
                   </button>
                 )}
               </article>
-            ))
+            ))}
+          </>
         ) : !v ? (
           <div className="center">
             {rows.at(-1)?.error

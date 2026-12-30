@@ -1,3 +1,6 @@
+import { panel, copyPanel, recordEdit } from "./record-edit.js";
+import { changedFiles } from "./revisions.js";
+import { editPlan } from "./edit-plan.js";
 import { adapter, compileModules, extendRecords } from "./modules.js";
 import { configured } from "./credentials.js";
 import { readFileSync } from "node:fs";
@@ -16,6 +19,7 @@ export const trusted = [
   read("apps/commerce-v4.js"),
   ...kinds.filter((k) => k !== "custom").map((k) => read("apps/" + k + ".js")),
 ];
+trusted.push(panel);
 const escape = (s) =>
   s
     .replaceAll("&", "&amp;")
@@ -193,6 +197,23 @@ export function validate(doc) {
     throw Error(
       "migration.sql: destructive or external database operations require manual review outside Factory",
     );
+  const panels = doc.spec.recordPanels || {};
+  if (
+    !panels ||
+    typeof panels !== "object" ||
+    Array.isArray(panels) ||
+    Object.entries(panels).some(
+      ([k, fields]) =>
+        !/^[a-z][a-z0-9_]{0,30}$/.test(k) ||
+        !Array.isArray(fields) ||
+        fields.some(
+          (v) => typeof v !== "string" || !/^[a-z][a-z0-9_]{0,30}$/.test(v),
+        ) ||
+        !f["feature-" + k + ".js"] ||
+        !f["routes.js"]?.includes("./feature-" + k + ".js"),
+    )
+  )
+    throw Error("Invalid record panel contract");
   const k = doc.spec.kind;
   for (const p of [
     "src/index.html",
@@ -210,7 +231,9 @@ export function validate(doc) {
     if (!f[p]) throw Error("Missing " + p);
   for (const [p, source] of Object.entries(f)) {
     if (
-      !domainPaths.includes(p) ||
+      (!domainPaths.includes(p) &&
+        p !== "src/records.js" &&
+        !/^feature-[a-z][a-z0-9_]{0,30}\.js$/.test(p)) ||
       typeof source !== "string" ||
       !source.trim()
     )
@@ -222,7 +245,7 @@ export function validate(doc) {
       p.endsWith(".html") &&
       (!source.includes("<main") ||
         !source.includes("<title>") ||
-        /<(?:iframe|object|base\b|embed)|<script(?! src="(?:base|app|three)\.js"><\/script>)/i.test(
+        /<(?:iframe|object|base\b|embed)|<script(?! src="(?:base|app|three|records)\.js"><\/script>)/i.test(
           source,
         ))
     )
@@ -253,7 +276,8 @@ export function validate(doc) {
     throw Error("routes.js: expected a named routes export");
   if (
     f["package.json"] !== packages(doc.spec) ||
-    f["build.mjs"] !== read("build.mjs")
+    f["build.mjs"] !==
+      read("build.mjs") + (f["src/records.js"] ? copyPanel : "")
   )
     throw Error("Build policy prevents changes to commands or dependencies");
   return (
@@ -326,6 +350,7 @@ export async function pipeline(j) {
   if (j.input || (/^undo\b/i.test(j.prompt) && j.source)) return;
   let doc = decode(j.source);
   if (!doc && j.source) return;
+  let revision;
   const s = doc?.spec || plan(j.prompt, j.target);
   if (!doc && s.unsupported.length)
     throw Error(
@@ -360,6 +385,16 @@ export async function pipeline(j) {
   } else {
     validate(doc);
     const p = j.prompt;
+    revision = editPlan(j, doc);
+    await j.log?.(
+      "plan",
+      revision.current +
+        " · " +
+        [...revision.affected, ...revision.create].join(", ") +
+        " · " +
+        revision.tasks.join(" → "),
+    );
+    const result = recordEdit(doc, p);
     const color = p.match(
       /#[0-9a-f]{6}|\b(?:teal|orange|blue|green|pink|purple|red|black)\b/i,
     )?.[0];
@@ -368,13 +403,25 @@ export async function pipeline(j) {
       .match(
         /^add (?:a |an )?([\p{L}\p{N} -]{1,40}) field to ([\p{L} -]{1,40})[.!]?$/iu,
       );
-    const module = p.trim().match(
-      /^add (?:a |an )?([\p{L}\p{N} -]{1,40}?) (?:records? |crud )?module[.!]?$/iu,
-    );
-    if (!ai && module && ["crm", "saas"].includes(s.adapter) &&
-        !/help|payment|report|auth|billing|login|admin/i.test(module[1])) {
+    const module = p
+      .trim()
+      .match(
+        /^add (?:a |an )?([\p{L}\p{N} -]{1,40}?) (?:records? |crud )?module[.!]?$/iu,
+      );
+    if (result) {
+      summary = result;
+      changed = changedFiles(j.source, JSON.stringify(doc)).map(
+        (file) => file.path,
+      );
+    } else if (
+      !ai &&
+      module &&
+      ["crm", "saas"].includes(s.adapter) &&
+      !/help|payment|report|auth|billing|login|admin/i.test(module[1])
+    ) {
       changed = extendRecords(doc, module[1]);
-      summary = "Added " + module[1] + " records using existing workspace permissions";
+      summary =
+        "Added " + module[1] + " records using existing workspace permissions";
     } else if (field && ["crm", "saas"].includes(s.adapter)) {
       changed = extendRecords(doc, field[1], field[2]);
       summary =
@@ -400,6 +447,9 @@ export async function pipeline(j) {
     } else if (ai) {
       /* Route the complete instruction to the model. */
     } else if (color && /theme|accent|color|rang/i.test(p)) {
+      const css = doc.files["src/style.css"];
+      if (css.trimEnd().endsWith(":root{--accent:" + color + "}"))
+        throw Error("Accent already applied");
       doc.files["src/style.css"] += "\n:root{--accent:" + color + "}";
       changed = ["src/style.css"];
       summary = "Applied " + color + " accent";
@@ -408,6 +458,10 @@ export async function pipeline(j) {
         p,
       )
     ) {
+      if (
+        doc.files["src/style.css"].includes("box-shadow:0 8px 28px #1012250b")
+      )
+        throw Error("Responsive layout already applied");
       doc.files["src/style.css"] +=
         "\narticle,form{box-shadow:0 8px 28px #1012250b} @media(max-width:560px){.grid,.split,.board{grid-template-columns:1fr}nav{flex-wrap:wrap}input,select,button{font-size:16px;min-height:46px}}";
       changed = ["src/style.css"];
@@ -456,7 +510,7 @@ export async function pipeline(j) {
       files: patch,
       explanation,
       challenge,
-    } = await modelPatch(j, doc, validate);
+    } = await modelPatch({ ...j, revision }, doc, validate);
     if (challenge) {
       s.challenge = challenge;
       s.name = challenge.title;
@@ -487,11 +541,38 @@ export async function pipeline(j) {
     Object.assign(doc.files, patch);
     summary = "Model edits · " + changed.join(", ");
   }
-  if (j.source)
+  if (j.source) {
+    const before = decode(j.source).files;
+    changed = Object.keys({ ...before, ...doc.files }).filter(
+      (path) => before[path]?.trim() !== doc.files[path]?.trim(),
+    );
+    if (!changed.length)
+      throw Error("Not implemented. No source changes returned.");
+    if (
+      changed.includes("migration.sql") &&
+      before["migration.sql"] &&
+      !doc.files["migration.sql"]
+        .trimStart()
+        .startsWith(before["migration.sql"].trim())
+    )
+      throw Error(
+        "Only append new migration statements. Existing migrations must remain intact.",
+      );
+    if (
+      changed.every((path) => path.endsWith(".css")) &&
+      /\b(api|database|backend|endpoint|authentication|module)\b/i.test(
+        j.prompt,
+      )
+    )
+      throw Error(
+        "Not implemented. Only styling changed for a functional request.",
+      );
+    await j.log?.("changed", changed.join(", "));
     doc.changes = [
       ...(doc.changes || []),
-      { request: j.prompt.slice(0, 350), changed },
+      { request: j.prompt.slice(0, 350), changed, plan: revision },
     ].slice(-8);
+  }
   validate(doc);
   return [
     JSON.stringify(doc),

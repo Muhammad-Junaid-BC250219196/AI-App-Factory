@@ -126,7 +126,7 @@ export function plan(prompt, target = "Web") {
                   ? "business"
                   : !game &&
                       !/booking|appointment|slot|casino/.test(p) &&
-                      (/mobile app|cross.platform|android|ios app/.test(p) ||
+                      (/mobile (?:app|journal)|cross.platform|android|ios app/.test(p) ||
                         target === "Mobile")
                     ? "mobile"
                     : "custom";

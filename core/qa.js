@@ -33,6 +33,8 @@ export function contract(doc) {
     );
 }
 export function fileFor(error) {
+  const module = error.match(/\bfeature-[a-z][a-z0-9_]{0,30}\.js\b/);
+  if (module) return module[0];
   if (/no such (column|table)|sqlite_error|sql syntax/i.test(error))
     return "migration.sql";
   return [
@@ -84,6 +86,7 @@ export async function verifyJob(j, source, settings, log, runner) {
     if (
       !j.use_ai ||
       !file ||
+      !Object.hasOwn(doc.files, file) ||
       repairs >= settings.repairs ||
       Date.now() > j.deadline - 40000
     )

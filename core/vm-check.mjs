@@ -44,6 +44,31 @@ try {
       throw Error("Bad password accepted");
     token = (await (await post("auth", account)).json()).token;
     if (!token) throw Error("Login failed");
+    const spec = JSON.parse(
+      (await import("node:fs")).readFileSync("project.json", "utf8"),
+    );
+    for (const [key, fields] of Object.entries(spec.recordPanels || {})) {
+      const path = "records/" + key;
+      const row = Object.fromEntries(fields.map((f) => [f, "sample"]));
+      row.name = crypto.randomUUID();
+      if (
+        (await fetch(host + "/api/" + path)).status !== 401 ||
+        !(await post(path, row, token)).ok
+      )
+        throw Error("Private record access failed: feature-" + key + ".js");
+      const rows = await (
+        await fetch(host + "/api/" + path, {
+          headers: { Authorization: "Bearer " + token },
+        })
+      ).json();
+      if (
+        !rows.some((saved) =>
+          Object.keys(row).every((k) => saved[k] === row[k]),
+        )
+      )
+        throw Error("Record did not persist: feature-" + key + ".js");
+      console.log("Private record round trip passed: " + key);
+    }
     if (process.argv[3] === "workspace") {
       await checkWorkspace(host, token);
       console.log("Workspace isolation, grants and revocation passed");
