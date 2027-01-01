@@ -41,6 +41,7 @@ try {
     );
     let r = await p.goto(url + "/mobile/" + slug + "/index.html");
     assert.equal(r.status(), 200);
+    if(process.argv[2]) await p.waitForFunction(()=>!!navigator.serviceWorker.controller,null,{timeout:25000});
     await p.locator("nav button").first().waitFor();
     assert.equal(await p.locator("body").getAttribute("data-app"), slug);
     assert.ok(
