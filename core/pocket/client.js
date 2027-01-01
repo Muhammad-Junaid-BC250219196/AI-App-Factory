@@ -18,7 +18,7 @@
       .toISOString()
       .slice(0, 10);
   };
-  const today = day(),
+  let today = day(); const
     month = today.slice(0, 7),
     seed = Math.floor(Date.parse(today) / 86400000);
   $("time").textContent = new Date().toLocaleDateString("en", {
@@ -170,7 +170,7 @@
     await img.decode();
     URL.revokeObjectURL(img.src);
     let c = document.createElement("canvas"),
-      r = Math.min(1, 920 / Math.max(img.width, img.height));
+      r = id==="studio" ? Math.min(1,Math.sqrt(12000000/(img.width*img.height)),6000/Math.max(img.width,img.height)) : Math.min(1, 920 / Math.max(img.width, img.height));
     c.width = img.width * r;
     c.height = img.height * r;
     c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
@@ -188,13 +188,13 @@
     if (!r.ok) throw Error(j.error || "Service unavailable");
     return j;
   }
-  function ai(label, get, vision = false) {
+  function ai(label, get, vision = false,receive) {
     work.insertAdjacentHTML(
       "beforeend",
       card(
         "AI tools",
         btn("ask", label) +
-          "<p><small>Optional · sends the indicated input" +
+          "<p><small>Responses may be saved locally. Sends the indicated input" +
           (vision ? " and selected image" : "") +
           ' to Groq. Avoid personal details. Requires a Factory account and available quota.</small></p><details id="login"><summary>Factory sign in</summary>' +
           field("email", "Email", "email") +
@@ -216,7 +216,7 @@
       out.textContent = "Signed out.";
     });
     on("ask", async () => {
-      let text = get(),
+      const owner=$("#ask"); let text = get(),
         image =
           vision && $("#photo").files[0]
             ? (await imageFrom("photo")).toDataURL("image/jpeg", 0.66)
@@ -227,18 +227,25 @@
       out.textContent = "Requesting help…";
       $("#ask").disabled = true;
       try {
-        const { answer } = await post("pocket-ai", { id, text, image });
+        const { answer } = await post("pocket-ai", { id, text, image, structured:!!receive });
+        if(!owner.isConnected)return; if(receive){receive(answer);return}
+        if(!["social","studio","coach"].includes(id)){
+          data.notebook=[{date:day(),answer},...(data.notebook||[])].slice(0,30);
+          save();
+          if($("#find"))$("#find").oninput();
+        }
         ans.hidden = false;
         ans.textContent = answer;
         out.textContent = "";
         ans.scrollIntoView({ block: "nearest" });
       } finally {
-        $("#ask").disabled = false;
+        if($("#ask"))$("#ask").disabled = false;
       }
     });
   }
   let screens;
   function render() {
+    today=day();
     cleanup();
     cleanup = () => {};
     out.textContent = "";
@@ -940,38 +947,109 @@
           );
           ai(
             "Write my post",
-            () => val("network") + " " + val("kind") + " " + need("topic"),
+            () => "Create an original campaign for "+val("network")+" focusing on "+val("kind")+". Return JSON with string fields headline (max 8 words), caption (engaging and specific with hashtags), label (brand or topic), cta (short), color (dark #RRGGBB), layout (Editorial, Orbit or Split), and scenes (array of 4 short connected reel lines: hook, problem, benefit, action). No invented claims. Brief: "+need("topic"),
+            false,answer=>{
+              let plan;
+              try{plan=JSON.parse(answer)}catch{throw Error("Incomplete design. Try a shorter brief.")}
+              if(!["headline","caption","color","label","cta"].every(k=>typeof plan[k]==="string")||!/^#[0-9a-f]{6}$/i.test(plan.color)||!Array.isArray(plan.scenes)||!plan.scenes.every(t=>typeof t==="string")||plan.scenes.length<2||plan.scenes.length>6)throw Error("Invalid design data. Retry.");
+              data.campaign=plan;save();tab=1;render();
+            },
           );
         },
       ],
       [
         "Design",
         () => {
-          work.innerHTML = card(
-            "Square graphic",
-            field("copy", "Headline", "text", "A fresh start") +
-              field("color", "Background", "color", "#7033a8") +
-              '<canvas width="1080" height="1080"></canvas>' +
-              btn("export", "Save graphic"),
-          );
-          const c = $("canvas"),
-            x = c.getContext("2d");
-          function paint() {
-            x.fillStyle = val("color");
-            x.fillRect(0, 0, 1080, 1080);
-            x.fillStyle = "#ffffff24";
-            x.beginPath();
-            x.arc(870, 80, 390, 0, 7);
-            x.fill();
-            x.fillStyle = "white";
-            x.font = "bold 98px sans-serif";
-            (val("copy").match(/.{1,18}/gu) || [])
-              .slice(0, 7)
-              .forEach((line, i) => x.fillText(line, 70, 260 + i * 112, 940));
+          const plan=data.campaign||{};
+          work.innerHTML=card("Art direction",
+            field("copy","Headline","text",plan.headline||"A fresh start")+
+            field("caption","Caption & hashtags","area",plan.caption||"")+
+            field("color","Brand color","color",plan.color||"#5739d4")+
+            pick("layout","Composition",["Editorial","Orbit","Split"])+photo+
+            '<canvas width="1080" height="1080"></canvas>'+btn("export","Save graphic")+" "+btn("share","Share post",true)+
+            '<small> Share opens your device’s share sheet. Choose your destination and confirm. Some apps accept images only.</small>')+
+            card("Vertical reel",field("scenes","One line per scene (2–6 scenes)","area",(plan.scenes||[]).join("\n"))+
+            '<p>Animated typography · 3 seconds per scene · silent</p>'+btn("reel","Render video")+'<video controls hidden playsinline></video>');
+          const c=$("canvas"),layout=$("#layout");
+          if(["Editorial","Orbit","Split"].includes(plan.layout))layout.value=plan.layout;
+          let pic;
+          function paint(canvas=c,text=val("copy"),progress=0,idx=0){
+            const x=canvas.getContext("2d"),h=canvas.height,w=canvas.width,style=layout.value;
+            x.save();x.scale(w/1080,w/1080);
+            const H=h*1080/w;
+            x.fillStyle=val("color");x.fillRect(0,0,1080,H);
+            if(pic){
+              const scale=Math.max(1080/pic.width,H/pic.height)*(1+.12*progress);
+              x.drawImage(pic,(1080-pic.width*scale)/2,(H-pic.height*scale)/2,pic.width*scale,pic.height*scale);
+            }
+            const grad=x.createLinearGradient(0,0,0,H);
+            grad.addColorStop(0,"#0c10252b");grad.addColorStop(1,"#050616d9");x.fillStyle=grad;x.fillRect(0,0,1080,H);
+            if(style==="Orbit"){
+              x.lineWidth=5;x.strokeStyle="#ffffff66";
+              for(let i=0;i<8;i++){x.beginPath();x.arc(850,270,115+i*44+progress*80,0,Math.PI*2);x.stroke()}
+            }else if(style==="Split"){
+              x.fillStyle="#0c1025cc";x.fillRect(0,H*.44,1080,H*.56);
+            }else{x.fillStyle="white";x.fillRect(74,110,110,9)}
+            x.fillStyle="white";x.font="bold 38px sans-serif";
+            x.fillText((plan.label||"").toUpperCase(),74,178,920);
+            const lines=[];let line="";
+            x.font="bold 98px sans-serif";
+            for(const word of text.trim().split(/\s+/)){
+              if(line&&x.measureText(line+" "+word).width>915){lines.push(line);line=""}
+              line+=(line?" ":"")+word;
+            }
+            lines.push(line);
+            const step=Math.min(115,H*.58/lines.length);
+            x.font="bold "+Math.floor(step*.88)+"px sans-serif";
+            x.translate(0,65*Math.max(0,1-progress*5)*(canvas===c?0:1));
+            lines.forEach((l,i)=>x.fillText(l,74,H*.81-(lines.length-1-i)*step,925));
+            x.font="bold 36px sans-serif";x.fillText(plan.cta||"",74,H*.92,900);
+            if(canvas!==c)x.fillRect(74,H*.96,930*progress,6);
+            x.restore();
           }
-          $("#copy").oninput = $("#color").oninput = paint;
+          for(const k of ["copy","color","layout","caption","scenes"])$("#"+k).oninput=()=>{
+            data.campaign={...plan,headline:val("copy"),caption:val("caption"),color:val("color"),layout:val("layout"),scenes:val("scenes").split("\n")};save();paint();
+          };
+          $("#photo").onchange=async()=>{try{pic=await imageFrom("photo");paint()}catch{out.textContent="Select a valid image."}};
           paint();
-          on("export", () => download(c.toDataURL(), "post.png"));
+          on("export",()=>download(c.toDataURL(),"post.png"));
+          on("share",async()=>{
+            const file=new File([await new Promise(r=>c.toBlob(r))],"post.png",{type:"image/png"});
+            if(navigator.canShare?.({files:[file]}))await navigator.share({files:[file],text:val("caption")});
+            else{download(c.toDataURL(),"post.png");out.textContent="Device sharing unavailable. Graphic saved. Copy the caption above."}
+          });
+          let timer,rec,url;
+          cleanup=()=>{clearInterval(timer);if(rec?.state==="recording")rec.stop();if(url)URL.revokeObjectURL(url)};
+          on("reel",()=>{
+            const scenes=need("scenes").split("\n").map(x=>x.trim()).filter(Boolean);
+            if(scenes.length<2||scenes.length>6)throw Error("Use two to six lines.");
+            if(!window.MediaRecorder||!c.captureStream)throw Error("Video recording requires a supported browser.");
+            const video=$("video"),frame=document.createElement("canvas");frame.width=720;frame.height=1280;
+            const type=["video/mp4","video/webm"].find(t=>MediaRecorder.isTypeSupported(t));
+            if(!type)throw Error("This browser cannot encode MP4 or WebM.");
+            const chunks=[],stream=frame.captureStream(25);
+            rec=new MediaRecorder(stream,{mimeType:type,videoBitsPerSecond:4000000});
+            rec.ondataavailable=e=>chunks.push(e.data);
+            rec.onstop=()=>{
+              stream.getTracks().forEach(t=>t.stop());
+              if(!video.isConnected)return;
+              $("#reel").disabled=false;
+              if(!chunks.some(b=>b.size)){out.textContent="No video captured. Retry in Chrome.";return}
+              if(url)URL.revokeObjectURL(url);
+              url=URL.createObjectURL(new Blob(chunks,{type}));
+              video.src=url;video.hidden=false;
+              out.textContent="Video rendered. Review below.";
+              download(url,type==="video/mp4"?"motion.mp4":"motion.webm");
+            };
+            rec.start();$("#reel").disabled=true;
+            const start=performance.now();
+            timer=setInterval(()=>{
+              const time=(performance.now()-start)/3000,i=Math.floor(time);
+              if(i>=scenes.length){clearInterval(timer);rec.stop();return}
+              out.textContent="Rendering scene "+(i+1)+" of "+scenes.length;
+              paint(frame,scenes[i],time-i,i);
+            },40);
+          });
         },
       ],
       [
@@ -1006,6 +1084,7 @@
                 '<label>Brightness<input id="light" type="range" min="50" max="180" value="100"></label><canvas hidden></canvas><p>Tap the background to remove similar colors. Retouch copies nearby pixels over a small spot.</p>' +
                 pick("tool", "Tap tool", ["Color removal", "Retouch"]) +
                 '<div class="row">' +
+                btn("improve","Enhance detail") + btn("compare","Original",true) + '<small id="size"></small>' +
                 btn("reset", "Reset", true) +
                 btn("save", "Save PNG") +
                 "</div>",
@@ -1022,10 +1101,11 @@
             if (!img) return;
             const size = Math.min(img.width, img.height),
               square = $("#crop").selectedIndex;
+            enhanced=null; $("#size").textContent=(square?size:img.width)+" × "+(square?size:img.height)+" px · up to 12 MP";
             c.hidden = false;
             c.width = square ? size : img.width;
             c.height = square ? size : img.height;
-            x.filter = "brightness(" + val("light") + "%) contrast(108%)";
+            x.filter = "brightness(" + val("light") + "%) contrast(100%)";
             x.drawImage(
               img,
               (c.width - img.width) / 2,
@@ -1041,6 +1121,35 @@
               out.textContent = "Choose a valid image.";
             }
           };
+          let enhanced=null;
+          on("improve",()=>{
+            if(!img)throw Error("Open a photo first.");
+            const w=c.width,h=c.height;
+            const frame=x.getImageData(0,0,w,h),a=frame.data,src=a.slice();
+            const histogram=new Uint32Array(256);
+            for(let i=0;i<a.length;i+=4)if(a[i+3])histogram[(54*a[i]+183*a[i+1]+19*a[i+2])>>8]++;
+            const threshold=histogram.reduce((n,v)=>n+v,0)*.004;
+            let lo=0,hi=255,n=0;
+            while(lo<24 && (n+=histogram[lo])<threshold)lo++;
+            n=0;while(hi>231 && (n+=histogram[hi])<threshold)hi--;
+            for(let y=1;y<h-1;y++)for(let z=1;z<w-1;z++){
+              const i=(y*w+z)*4;
+              if(!src[i+3])continue;
+              for(let k=i;k<i+3;k++){
+                const v=src[k],diff=v-(src[k-4]+src[k+4]+src[k-w*4]+src[k+w*4])/4;
+                const detail=Math.abs(diff)<5?-diff*.42:Math.max(-12,Math.min(12,diff*.43));
+                a[k]=v*.38+.62*(v-lo)*255/(hi-lo)+detail;
+              }
+            }
+            x.putImageData(frame,0,0);enhanced=frame;
+            $("#compare").textContent="Original";
+            out.textContent="Adaptive contrast, noise smoothing and sharpening applied.";
+          });
+          on("compare",()=>{
+            if(!enhanced)throw Error("Enhance a photo first.");
+            if($("#compare").textContent==="Original"){const held=enhanced;paint();enhanced=held;$("#compare").textContent="Enhanced";}
+            else{x.putImageData(enhanced,0,0);$("#compare").textContent="Original";}
+          });
           $("#light").oninput = $("#crop").onchange = paint;
           c.onclick = (e) => {
             const r = c.getBoundingClientRect(),
@@ -1126,7 +1235,60 @@
       ],
     ];
   }
+  if(["life","habit","food","fit","brain","study","money"].includes(id)){
+    screens.push(["Insights",()=>{
+      const labels={life:"Completed tasks by due date",habit:"Habit check-ins",food:"Planned meals",fit:"Training minutes",brain:"Puzzle points",study:"Revision cards added",money:"Spending"};
+      work.innerHTML=card(labels[id],pick("period","Compare periods",["7 days","30 days","365 days"])+'<div id="trend"></div>')+card("AI notebook",field("find","Search saved responses")+'<div id="results"></div>'+btn("purge","Clear notebook",true));
+      function report(){
+        const n=parseInt(val("period")),values={};
+        for(const r of data.items){
+          const dates=id==="habit"?r.days:[r.date];
+          for(const d of dates||[]){
+            const amount=id==="life"?Number(!!r.done):id==="money"?r.amount:id==="fit"?r.minutes:id==="brain"?r.points:1;
+            values[d]=(values[d]||0)+amount;
+          }
+        }
+        const start=id==="food"?0:1-n;
+        const sum=(i,j)=>{let t=0;for(let k=i;k<j;k++)t+=values[day(k)]||0;return Math.round(t*100)/100};
+        const current=sum(start,start+n),previous=sum(start-n,start);
+        const rows=Array.from({length:Math.min(n,10)},(_,i)=>{
+          const a=start+Math.floor(i*n/10),b=start+Math.floor((i+1)*n/10);
+          if(n===7)return [day(start+i).slice(5),sum(start+i,start+i+1)];
+          return [day(a)+" – "+day(b-1),sum(a,b)];
+        });
+        let extra="";
+        if(id==="life")extra="Overdue: "+data.items.filter(r=>!r.done&&r.date<today).length;
+        if(id==="money")extra="Daily average: "+(current/n).toFixed(2);
+        if(id==="habit")extra=data.items.map(r=>r.name+" · "+streak(r.days)+" day streak").join("\n");
+        if(id==="study")extra=data.turn?"Recall accuracy: "+Math.round(100*data.right/data.turn)+"%":"No quiz answers yet.";
+        if(id==="fit")extra="Active days: "+Object.keys(values).filter(d=>d>=day(start)&&d<=today).length;
+        if(id==="food")extra="Days without a meal plan: "+(n-Object.keys(values).filter(d=>d>=today&&d<=day(n-1)).length);
+        if(id==="brain")extra="Best score: "+data.items.reduce((best,r)=>Math.max(best,r.points),0);
+        $("#trend").innerHTML="<h2>"+current+" · "+(id==="food"?"next":"last")+" "+n+" days</h2><p>Previous period: "+previous+"</p><p>"+esc(extra)+"</p>"+track(rows);
+      }
+      function search(){
+        $("#results").innerHTML=(data.notebook||[]).filter(r=>r.answer.toLowerCase().includes(val("find").toLowerCase())).map(r=>"<details><summary>"+esc(r.date+" · "+r.answer.slice(0,52))+"</summary><p>"+esc(r.answer)+"</p></details>").join("")||"No matching responses saved on this device.";
+      }
+      $("#period").onchange=report;$("#find").oninput=search;search();report();
+      on("purge",()=>{if(confirm("Delete saved AI responses on this device?")){data.notebook=[];save();search()}});
+      ai("Suggest a plan from this report",()=> "Use this "+labels[id]+" report to give three specific next steps. Avoid made-up statistics. "+$("#trend").innerText.slice(0,1500));
+    }]);
+  }
   render();
+  if(location.pathname.startsWith("/mobile/") && !window.matchMedia("(display-mode: standalone)").matches && !navigator.standalone){
+    let pending;
+    const install=document.createElement("button");
+    install.textContent="Install app";install.className="light";
+    $("header").append(install);
+    const guide=document.createElement("article");
+    guide.hidden=true;
+    guide.textContent="iPhone or iPad: open in Safari → Share → Add to Home Screen → Open as Web App → Add. On Mac: Safari → File → Add to Dock. Windows: Edge → Apps → Install this site as an app. Chrome: use the install icon in the address bar.";
+    $("header").after(guide);
+    window.addEventListener("beforeinstallprompt",e=>{e.preventDefault();pending=e});
+    install.onclick=async()=>{if(pending){const event=pending;pending=null;await event.prompt()}else guide.hidden=!guide.hidden};
+    if(location.search.includes("install"))guide.hidden=false;
+    window.addEventListener("appinstalled",()=>{install.remove();guide.remove()});
+  }
   if (
     "serviceWorker" in navigator &&
     location.protocol === "https:" &&

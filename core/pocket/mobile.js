@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 export const mobileCode = readFileSync("core/pocket/client.js", "utf8");
 const style = readFileSync("core/pocket/style.css", "utf8");
 const coach = readFileSync("core/pocket/coach.js.txt","utf8");
-export const coachCode = mobileCode.slice(0,mobileCode.indexOf('  if (id === "coach")')) .replace('function ai(label, get, vision = false)','function ai(label, get, vision = false, receive)').replace('ans.hidden = false;', 'if(receive){receive(answer);return} ans.hidden = false;').replace('$("#ask").disabled = false;', 'if($("#ask")) $("#ask").disabled = false;') + coach + mobileCode.slice(mobileCode.indexOf('  if (id === "fit")'));
+export const coachCode = mobileCode.slice(0,mobileCode.indexOf('  if (id === "coach")')) + coach + mobileCode.slice(mobileCode.indexOf('  if (id === "fit")'));
 const coachStyle=readFileSync("core/pocket/coach.css","utf8");
 export function mobilePage(i, prompt="") {
   const [slug, title, brand, color, brief] = collection[i];

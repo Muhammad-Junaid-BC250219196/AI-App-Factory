@@ -349,6 +349,6 @@ export const approvedScripts = [
   "tasks",
 ].map((kind) => "(" + run.toString() + ")('" + kind + "')");
 
-approvedScripts.push(...trusted,coachCode,mobileCode);
+approvedScripts.push(...JSON.parse(readFileSync("core/pocket/v11.json","utf8")),...trusted,coachCode,mobileCode);
 if (existsSync("dist/three.js"))
   approvedScripts.push(readFileSync("dist/three.js", "utf8"));

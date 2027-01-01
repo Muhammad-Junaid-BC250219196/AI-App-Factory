@@ -1432,11 +1432,11 @@ function InstallLinks({slug}) {
   if(!app)return null;
   const path="/mobile/"+slug+"/index.html";
   return <div className="releases">
-    <small>Collection release · 1.1{slug==="coach"?" · Speakora AI":""}</small>
+    <small>Collection release · 1.2{slug==="coach"?" · Speakora AI":""}</small>
     <a href={path} target="_blank" rel="noopener">Open app ↗</a>
     <a download href={"/apks/"+app[2]+".apk"}>Android APK ↓</a>
-    <a href={path} target="_blank" rel="noopener">iPhone ↗</a>
-    <a href={path} target="_blank" rel="noopener">Desktop ↗</a>
+    <a href={path+"?install=ios"} target="_blank" rel="noopener">Install on iPhone</a>
+    <a href={path+"?install=desktop"} target="_blank" rel="noopener">Install desktop app</a>
     <details><summary>Install instructions</summary>iPhone · Open in Safari, tap Share → Add to Home Screen. Desktop · Open in Chrome or Edge and select Install app. These web installs use device storage. APK uses Android WebView. Project edits are not included in these releases.</details>
   </div>
 }

@@ -15,7 +15,7 @@ for dir in "$base"/dist/mobile/*/;do
  cp "$dir/192.png" "$slug/res/drawable-nodpi/icon.png"
  cp "$dir/index.html" "$slug/assets/"
  cat >AndroidManifest.xml <<XML
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="dev.factory.pocket.$slug" android:versionCode="2" android:versionName="1.1">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="dev.factory.pocket.$slug" android:versionCode="4" android:versionName="1.2">
 <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="35"/>
 <uses-permission android:name="android.permission.INTERNET"/>
 <queries><intent><action android:name="android.intent.action.TTS_SERVICE"/></intent></queries>
