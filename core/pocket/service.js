@@ -49,8 +49,7 @@ export async function assist(body, user, tx, check) {
     );
   });
   const model = image
-    ? process.env.POCKET_VISION_MODEL ||
-      "meta-llama/llama-4-scout-17b-16e-instruct"
+    ? process.env.POCKET_VISION_MODEL || "qwen/qwen3.8-27b"
     : process.env.POCKET_MODEL || "openai/gpt-oss-20b";
   const r = await fetch("https://api.groq.com/openai/v1/chat/completions", {
     method: "POST",
