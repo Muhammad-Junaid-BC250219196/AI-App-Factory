@@ -82,6 +82,22 @@ test("Factory integration", async (t) => {
     assert.ok(spec.brief === brief);
   });
   let password = "password-for-tests";
+  await t.test("Owner bulk delete requires a matching snapshot and preserves other workspaces",async()=>{
+    const x=client(), y=client();
+    for (const account of [x,y]) await account("guest",{});
+    const one=await x("build",{prompt:"shop"});
+    const two=await x("build",{prompt:"tasks"});
+    const other=await y("build",{prompt:"shop"});
+    await x("delete-all",{ids:[one.project,other.project]},409);
+    assert.equal((await x("state")).projects.length,2);
+    for(let i=0;i<60;i++){
+      if((await x("state")).projects.every(p=>p.last_status==="Checked")) break;
+      await delay(200);
+    }
+    assert.equal((await x("delete-all",{ids:[one.project,two.project]})).removed,2);
+    assert.equal((await x("state")).projects.length,0);
+    assert.equal((await y("state")).projects[0].id,other.project);
+  });
   await t.test("Registration and authentication", async () => {
     for (let [c, email] of [
       [a, "owner@test.example"],
@@ -120,6 +136,7 @@ test("Factory integration", async (t) => {
       await b("switch", { org: (await a("state")).u.org });
       assert.equal((await b("project/" + pid))[0].id, ver);
       await b("build/" + pid, { prompt: "x" }, 403);
+      await b("delete-all",{ids:[pid]},403);
       await b("plan", { name: "Free", builds: 100 }, 403);
       await a("member", {
         role: "Custom",

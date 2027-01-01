@@ -216,6 +216,22 @@ app.post("/api/:action{/:pid}", async (req, res) => {
     org,
     a.slice(0, 40),
   );
+  if (a === "delete-all") {
+    requireThat(owner && u.allow_manage);
+    const ids = b.ids;
+    requireThat(Array.isArray(ids) && ids.length && ids.every(v => typeof v === "string"), "Select projects first", 400);
+    await tx(async run => {
+      await run("select id from orgs where id=$1 for update", org);
+      const current = await run("select id from projects where org=$1 and deleted_at is null for update", org);
+      const requested = new Set(ids);
+      requireThat(current.length === ids.length && current.every(p => requested.has(p.id)),
+        "Project list changed. Refresh before deleting.", 409);
+      const active = await run("select 1 from jobs j join projects p on p.id=j.project where p.org=$1 and p.deleted_at is null and j.status in ('Queued','Building') limit 1", org);
+      requireThat(!active.length, "Wait for active builds or cancel them before deleting.", 409);
+      await run("update projects set deleted_at=now() where org=$1 and deleted_at is null", org);
+    });
+    return res.json({removed: ids.length});
+  }
   if (a === "recovery") {
     requireThat(u.email);
     const [user] = await q("select password from users where id=$1", uid);

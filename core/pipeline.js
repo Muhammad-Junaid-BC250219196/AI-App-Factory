@@ -97,6 +97,7 @@ function release(s, f) {
         "Configure MODEL_KEY on the server. Optional MODEL_NAME and MODEL_URL select an HTTPS chat-completions service. Set spending limits at the provider before opening registration.",
       mobile:
         "Set the API meta tag in src/index.html to your backend HTTPS origin for native builds. Set APP_ORIGIN on the server to the exact Capacitor webview origin. Rebuild, then run npx cap add android or npx cap add ios and npx cap sync. Use Android Studio or Xcode to sign and test.",
+      inventory: "Register an account and enter a SKU under Update stock. Use the same SKU to update quantities.",
       arena:
         "Use one running server. Players register separately and enter the same private room code. Rooms expire on disconnect.",
       racing:

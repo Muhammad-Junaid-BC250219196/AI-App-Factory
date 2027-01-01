@@ -1,6 +1,7 @@
 import { circuitScope } from "./brief.js";
 import { requirements } from "./requirements.js";
 export const domains = {
+  inventory: {name:"Stockroom",design:"Stock levels and reorder alerts",features:["SKU records","Product quantities","Reorder alerts"]},
   arena: {
     name: "Star Relay",
     design: "Night grid and numbered players",
@@ -101,6 +102,7 @@ export function plan(prompt, target = "Web") {
   const game = /racing|racer|driving|car game|ریس/.test(p);
   const wants3d = /\b3d\b|open.world|realistic|drift|vehicle physics/.test(p);
   const kind =
+    /inventory management|stock tracker/.test(p) && !/e-?commerce|shop|storefront|crm|erp|saas/.test(p) ? "inventory" :
     /multiplayer|2d (?:arcade|game)|star relay/i.test(p) &&
     !wants3d &&
     !/open.world|unity|godot|unreal/.test(p)

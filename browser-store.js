@@ -21,6 +21,13 @@ export async function localRequest(path, body, request) {
   let all = JSON.parse(snapshot || "[]");
   let project = all.find((p) => p.id === pid);
   if (pid && !project) throw Error("Project no longer stored in this browser.");
+  if (action === "delete-all") {
+    const ids = new Set(body.ids);
+    if (!all.length || ids.size !== all.length || !all.every(p => ids.has(p.id)))
+      throw Error("Project list changed. Refresh before deleting.");
+    localStorage.setItem(key,"[]");
+    return {removed:all.length};
+  }
   if (action === "project") return project.rows;
   if (action !== "build")
     throw Error("This action requires a database connection.");

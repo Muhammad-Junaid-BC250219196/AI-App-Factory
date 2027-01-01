@@ -1,3 +1,4 @@
+import {starterList} from "./core/starter-list.js";
 import RevisionDetails from "./RevisionDetails.jsx";
 import { promptError, circuitScope } from "./core/brief.js";
 import { plan } from "./core/plan.js";
@@ -66,8 +67,9 @@ const request = async (path, body) => {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(body),
+          signal: AbortSignal.timeout(path.startsWith("build") ? 245000 : 30000),
         }
-      : {},
+      : { signal: AbortSignal.timeout(30000) },
   );
   let data = await r
     .json()
@@ -161,6 +163,8 @@ function App() {
     [rec, listen] = state(null),
     [lang, speak] = state("en-US"),
     [pending, wait] = state(false),
+    [batch, setBatch] = state(""),
+    [removing, setRemoving] = state(false),
     [revision, reloadVersions] = state(0),
     [progress, progressTo] = state(""),
     [ai, mode] = state(false);
@@ -183,6 +187,7 @@ function App() {
       await api("guest", {});
       data = await api("state");
     }
+    if (!data.u) throw Error("Could not open a session. Allow cookies for this site and retry.");
     document.title = data.brand;
     set(data);
   }
@@ -471,7 +476,7 @@ function App() {
             className="purple send"
             title="Build project"
             disabled={viewer || pending}
-            onClick={() => (prompt.trim() ? build() : field.current.focus())}
+            onClick={() => build()}
           >
             <ArrowUp size={22} />
           </button>
@@ -792,6 +797,38 @@ function App() {
             {page === "Templates" && gallery}
             {page === "Projects" && (
               <>
+                {!viewer && <div className="row">
+                  <button disabled={!!batch || removing || pending} onClick={attempt(async()=>{
+                    const todo=starterList.filter(([, ,prompt])=>!d.projects.some(p=>p.title===prompt.slice(0,55)&&p.last_status!=="Failed"));
+                    if(!todo.length) return warn("All 10 starter apps already exist.");
+                    if(!window.confirm("Build "+todo.length+" local starter projects in this workspace? "+todo.map(([title])=>title).join(", ")+". Each counts toward your build limit."))return;
+                    try {
+                      for(const [title,target,prompt] of todo){
+                        setBatch("Building "+title+"…");
+                        const {project}=await api("build",{target,prompt,requestKey:crypto.randomUUID()});
+                        let result;
+                        for(let n=0;n<60;n++){
+                          result=(await api("project/"+project)).at(-1);
+                          if(result && !busy(result))break;
+                          await new Promise(resolve=>setTimeout(resolve,500));
+                        }
+                        if(!result?.source) throw Error(title+" · "+(result?.error||"Still processing. Check Projects."));
+                      }
+                    } finally {setBatch("");await refresh()}
+                  })}>{batch||"Build 10 starter apps"}</button>
+                </div>}
+                {u.role === "Owner" && (browserOnly || u.allow_manage) && d.projects.length>0 && (
+                  <button disabled={removing || pending || !!batch} style={{color:"#be123c"}} onClick={attempt(async()=>{
+                    const ids=d.projects.map(p=>p.id);
+                    if(!window.confirm("Delete all "+ids.length+" projects in this workspace, including hidden search results? " +
+                      (browserOnly ? "This permanently removes this browser’s local copies." : "All workspace members will lose access. Versions are retained for recovery."))) return;
+                    setRemoving(true);
+                    try {
+                      await action("delete-all",{ids});
+                      filter(""); categoryTo("");
+                    } finally {setRemoving(false)}
+                  })}>{removing ? "Deleting…" : "Delete all projects ("+d.projects.length+")"}</button>
+                )}
                 <input
                   placeholder="Search projects"
                   value={search}
@@ -1508,9 +1545,13 @@ function Studio({
           </>
         ) : !v ? (
           <div className="center">
-            {rows.at(-1)?.error
-              ? "No successful build yet"
-              : "Preparing project…"}
+            {rows.at(-1)?.error ? (
+              <section role="alert">
+                <h3>Build failed</h3>
+                <p>{rows.at(-1).error}</p>
+                <button onClick={()=>type(rows.at(-1).prompt)}>Edit and retry</button>
+              </section>
+            ) : "Preparing project…"}
           </div>
         ) : modern(draft) ? (
           <ProjectPanel
