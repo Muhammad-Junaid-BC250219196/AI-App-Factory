@@ -671,3 +671,20 @@ details {
 .source-change > div {min-width:0}
 .source-change pre {white-space:pre-wrap;overflow-wrap:anywhere;overflow:auto;max-height:350px;padding:12px;background:#fff1f2;color:#881337}
 .source-change > :last-child pre {background:#ecfdf5;color:#065f46}
+
+.saved-apps {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 255px), 1fr));
+  gap: 10px;
+  margin: 18px 0;
+}
+.saved-apps button {
+  text-align: left;
+  background: var(--side);
+  padding: 14px;
+  border: 1px solid #8a8fa52e;
+  font-weight: 600;
+  line-height: 1.35;
+}
+.saved-apps button:hover, .saved-apps button:focus-visible { border-color: #7950ee; }
+.saved-apps img { border-radius: 11px; }

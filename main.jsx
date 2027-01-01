@@ -1,3 +1,4 @@
+import { collection } from "./core/pocket/list.js";
 import {starterList} from "./core/starter-list.js";
 import RevisionDetails from "./RevisionDetails.jsx";
 import { promptError, circuitScope } from "./core/brief.js";
@@ -213,6 +214,7 @@ function App() {
   }, [pid, revision]);
   function nav(p, id = "") {
     go(p);
+    if (p === "Projects" && !pending && !removing && !batch) attempt(refresh)();
     select(id);
     list([]);
     type("");
@@ -519,6 +521,10 @@ function App() {
         ))}
     </div>
   );
+  const savedMobile = collection.map(([slug,title])=>({
+    slug, title, project:d.projects.find(p=>p.title===title && p.target==="Mobile" && p.last_status==="Checked")
+  })).filter(item=>item.project);
+  const hasCollection = savedMobile.length === collection.length;
   const projects = d.projects
     .filter((p) => !category || p.target === category)
     .filter((p) => p.title.toLowerCase().includes(search.toLowerCase()))
@@ -797,7 +803,21 @@ function App() {
             {page === "Templates" && gallery}
             {page === "Projects" && (
               <>
-                <article>
+                {hasCollection ? (
+                  <>
+                    <p>10 mobile apps saved · Select an app to open its Studio preview, code and version history.</p>
+                    <div className="saved-apps">
+                      {savedMobile.map(({slug,title,project})=>(
+                        <button key={project.id} onClick={()=>nav("Studio",project.id)}>
+                          <img src={"/mobile/"+slug+"/192.png"} alt="" width="38" height="38"/>
+                          <span>{title}</span>
+                        </button>
+                      ))}
+                    </div>
+                    <a href="/mobile/index.html">Install mobile apps ↗</a>
+                    <h2>Manage projects</h2>
+                  </>
+                ) : <article>
                   <h2>2027 · Mobile collection</h2>
                   <p>10 apps for Android, iPhone and desktop. Open the collection to install each app.</p>
                   <a href="/mobile/index.html">Open mobile apps ↗</a>
@@ -807,8 +827,8 @@ function App() {
                     setRemoving(true)
                     try{await action("replace-collection",{ids});filter("");categoryTo("")}finally{setRemoving(false)}
                   })}>{removing?"Updating…":"Replace workspace with 10 mobile apps"}</button>}
-                </article>
-                {!viewer && <div className="row">
+                </article>}
+                {!hasCollection && !viewer && <div className="row">
                   <button disabled={!!batch || removing || pending} onClick={attempt(async()=>{
                     const todo=starterList.filter(([, ,prompt])=>!d.projects.some(p=>p.title===prompt.slice(0,55)&&p.last_status!=="Failed"));
                     if(!todo.length) return warn("All 10 starter apps already exist.");
@@ -1629,7 +1649,7 @@ function Studio({
                   style={{ width }}
                   srcDoc={
                     `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; form-action 'none'; base-uri 'none'">` +
-                    draft
+                    draft.replace(/<link rel="(?:apple-touch-icon|manifest)"[^>]*>/gi,"")
                   }
                 />
               </>
