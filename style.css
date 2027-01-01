@@ -688,3 +688,13 @@ details {
 }
 .saved-apps button:hover, .saved-apps button:focus-visible { border-color: #7950ee; }
 .saved-apps img { border-radius: 11px; }
+.release-card{border:1px solid #8884;border-radius:16px;background:var(--side);padding:6px}
+.release-card button{width:100%;border:0}
+.releases{padding:10px;display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-size:13px}
+.releases small,.releases details{width:100%;line-height:1.5}
+.releases a{padding:8px;border-radius:9px;background:#8064ff16;color:inherit;text-decoration:none;font-weight:600}
+.releases a:first-of-type{background:#523ac8;color:white}
+.releases summary{cursor:pointer}
+.brief-review{overflow:auto;max-height:36vh;flex:none;padding:8px;background:var(--side);border-radius:10px;font-size:14px;overflow-wrap:anywhere}
+.brief-review summary{cursor:pointer;padding:6px}
+.brief-review details{border-top:1px solid #8884;padding:6px}

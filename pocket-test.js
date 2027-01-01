@@ -66,12 +66,11 @@ try {
       assert.equal((await evt).suggestedFilename(), "studio.png");
     }
     if (slug === "coach") {
-      await fill(
-        "speech",
-        await p.locator("#work article p").first().innerText(),
-      );
-      await click("compare");
-      await see("100%");
+      await click("keep"); await tab(3); await p.locator("#work summary").first().click(); await click("known");
+      await see("No cards due"); await tab(4); await fill("name","Sam");
+      await click("save"); await p.reload(); await see("Welcome, Sam");
+      await click("start"); await fill("speech","I am agree with you.");
+      await p.locator("#ask").waitFor(); await tab(2); await see("Completed tutor turns");
     }
     if (slug === "money") {
       await fill("name", "Books");

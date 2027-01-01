@@ -14,7 +14,7 @@ export function bundle(v) {
             "deploy-static.mjs": readFileSync("core/deploy-static.mjs", "utf8"),
           }
         : {}),
-      ...(doc.spec.kind === "mobile" ? nativeFiles(doc.spec, doc.files) : {}),
+      ...(doc.spec.kind === "mobile" && !doc.spec.aiCustom ? nativeFiles(doc.spec, doc.files) : {}),
       "project.json": JSON.stringify(doc.spec, null, 2),
       "factory.json": v.source,
       ".env.example":

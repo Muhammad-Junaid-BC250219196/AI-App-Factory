@@ -15,9 +15,10 @@ for dir in "$base"/dist/mobile/*/;do
  cp "$dir/192.png" "$slug/res/drawable-nodpi/icon.png"
  cp "$dir/index.html" "$slug/assets/"
  cat >AndroidManifest.xml <<XML
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="dev.factory.pocket.$slug" android:versionCode="1" android:versionName="1.0">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="dev.factory.pocket.$slug" android:versionCode="2" android:versionName="1.1">
 <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="35"/>
 <uses-permission android:name="android.permission.INTERNET"/>
+<queries><intent><action android:name="android.intent.action.TTS_SERVICE"/></intent></queries>
 <application android:label="$name" android:icon="@drawable/icon" android:allowBackup="false" android:usesCleartextTraffic="false" android:theme="@android:style/Theme.Material.Light.NoActionBar">
 <activity android:name="dev.factory.pocket.MainActivity" android:exported="true" android:windowSoftInputMode="adjustResize" android:configChanges="orientation|screenSize|keyboardHidden">
 <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter></activity></application></manifest>

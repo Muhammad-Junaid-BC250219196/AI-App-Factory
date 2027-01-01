@@ -443,7 +443,7 @@ export async function modelPatch(j, doc, validate) {
           brief: doc.spec.brief?.slice(0, 900),
           review: doc.spec.review?.slice(0, 6),
         }
-      : doc.spec,
+      : fresh ? {name:doc.spec.name,kind:doc.spec.kind,target:doc.spec.target,backend:doc.spec.backend,frontend:doc.spec.frontend} : doc.spec,
     memory: doc.changes?.slice(-4),
     prior: j.source ? j.prior : undefined,
     inventory: Object.keys(doc.files),

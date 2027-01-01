@@ -13,3 +13,14 @@ export function originalBrief(text, target) {
   return target === "Game" && typeof text === "string" && text.startsWith(circuitScope)
     ? text.slice(circuitScope.length) : text;
 }
+
+// Keep the actual acceptance text available even when model context is limited.
+export function sections(text="") {
+  const chunks=[];
+  for (const line of text.split(/\r?\n/)) {
+    const heading=line.match(/^#{1,3}\s+(.+)/);
+    if(heading) chunks.push({title:heading[1],lines:[]});
+    else if(chunks.length) chunks.at(-1).lines.push(line);
+  }
+  return chunks.map(({title,lines})=>({title,body:lines.join("\n").trim()}));
+}

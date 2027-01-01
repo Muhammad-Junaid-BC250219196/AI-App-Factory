@@ -1,0 +1,124 @@
+  if (id === "coach") {
+    const topics = {
+      "Everyday English":"Tell me about a typical morning.",
+      "Job interview":"Tell me about a challenge at work and how you handled it.",
+      "Hotel check-in":"Your room is not ready. What would you ask the receptionist?",
+      "Business meeting":"How would you ask a client to extend a deadline?",
+      "Academic English":"Explain an idea from your last lesson in simple terms.",
+      "Debate":"Should cities make public transport free? Defend your view.",
+      "Ordering food":"Ask for a vegetarian dish and check the ingredients.",
+      "Presentation":"Open a talk about something you have built."
+    };
+    const words = [["clarify","make something easier to understand","Could you clarify the deadline?"],["resolve","find a solution to a problem","We resolved the issue together."],["approach","a way of doing something","Let's try a different approach."],["concise","short and clear","Keep your introduction concise."],["adapt","change to fit a situation","We adapted our plans."]];
+    const [word,meaning,example]=words[seed%words.length];
+    const profile=data.profile ||= {level:"B1",topic:Object.keys(topics)[0],tutor:"Friendly teacher",language:"English",goal:"3",speed:"0.9",theme:"Light"};
+    const history=data.history ||= [];
+    const activity=data.activity ||= {};
+    const count=()=>activity[today]||0;
+    const record=()=>{activity[today]=count()+1;save()};
+    const go=i=>{tab=i;render();window.scrollTo(0,0)};
+    const talk=text=>{
+      if(window.CoachAudio)return window.CoachAudio.speak(text,Number(profile.speed));
+      if(!window.speechSynthesis) throw Error("Playback unavailable on this device.");
+      speechSynthesis.cancel();
+      const u=new SpeechSynthesisUtterance(text);
+      u.lang="en-US";u.rate=Number(profile.speed);
+      u.voice=speechSynthesis.getVoices().find(v=>v.name===profile.voice)||null;
+      speechSynthesis.speak(u);
+    };
+    const options=(k,label,choices)=>pick(k,label,choices);
+    const setup=()=>{
+      document.body.classList.toggle("night",profile.theme==="Dark");
+      title("Speak English. Think confidently.");
+      $("header span").textContent=document.body.dataset.brand||"Speakora AI";
+      $(".hero p").textContent=profile.level+"   /   "+profile.topic+"   /   "+streak(Object.keys(activity))+" day streak";
+    };
+    setup();
+    screens=[
+      ["Home",()=>{
+        work.innerHTML=card("Welcome"+(profile.name?", "+profile.name:""),
+          '<small>DAILY GOAL · '+count()+' / '+profile.goal+' speaking or text turns</small><progress max="'+Number(profile.goal)+'" value="'+count()+'"></progress><p>'+esc(topics[profile.topic])+'</p>'+btn("start","Start Speaking →"))+
+          card("Word of the day · "+word,"<p>"+meaning+"</p><p>"+example+"</p>"+btn("hear","Listen",true)+" "+btn("keep","Save word"))+
+          card("Next step",btn("next",data.items.length?"Review vocabulary":"Set your learning goals",true));
+        on("start",()=>go(1));on("hear",()=>talk(example));on("next",()=>go(data.items.length?3:4));
+        on("keep",()=>{if(!data.items.some(x=>x.name===word)){data.items.push({name:word,note:meaning,date:today});save()}out.textContent="Saved to Vocabulary."});
+      }],
+      ["Practice",()=>{
+        const topic=profile.topic;
+        const turns=history.filter(x=>x.topic===topic&&x.session===(data.session||0));
+        const line=topics[topic];
+        work.innerHTML=card("Conversation · "+profile.level,
+          pick("scenario","Choose a scenario",Object.keys(topics))+
+          (topic==="Job interview"?field("role","Industry, role and experience"):"")+
+          "<p>"+esc(line)+"</p>"+btn("hear","Listen",true)+
+          turns.slice(-5).map(t=>'<p class="mine">'+esc(t.question)+'</p><p dir="auto">'+esc(t.reply)+'</p>').join("")+
+          field("speech","Your response","area")+voice+" "+btn("replay","Replay",true)+" "+btn("end","End session",true)+
+          '<p><small>Turn-based AI. Sends your response, preferences and recent turns to Groq. History stays on this device. Dictation may use your device’s speech service. No pronunciation scoring.</small></p>');
+        $("#scenario").value=topic;
+        $("#scenario").onchange=()=>{profile.topic=val("scenario");save();setup();render()};
+        on("hear",()=>talk(line));on("replay",()=>talk(turns.at(-1)?.reply||line));
+        on("end",()=>{data.session=(data.session||0)+1;save();go(2)});
+        let rec,active=true;
+        cleanup=()=>{active=false;window.CoachAudio?.stop();rec?.abort();window.speechSynthesis?.cancel()};
+        on("voice",()=>{
+          if(window.CoachAudio)return window.CoachAudio.listen();
+          if(rec){rec.stop();return}
+          const R=window.SpeechRecognition||window.webkitSpeechRecognition;
+          if(!R)throw Error("Use keyboard dictation or type your answer.");
+          window.speechSynthesis?.cancel();
+          const r=new R();r.lang="en-US";r.interimResults=true;
+          r.onresult=e=>{if(active)$("#speech").value=Array.from(e.results,x=>x[0].transcript).join(" ")};
+          r.onerror=()=>{if(active)out.textContent="Dictation unavailable. Check microphone access or type."};
+          r.onend=()=>{rec=null;if(active)$("#voice").textContent="Speak"};
+          r.start();rec=r;$("#voice").textContent="Stop listening";
+        });
+        work.insertAdjacentHTML("beforeend",card("Listen and repeat", "<p>"+esc(example)+"</p>"+btn("sample","Play example",true)+" "+btn("compare","Compare my response",true)+"<p id='result'></p>"));
+        on("sample",()=>talk(example));
+        on("compare",()=>{
+          const tokens=s=>s.toLowerCase().match(/[a-z]+/g)||[];
+          const heard=tokens(need("speech"));
+          const missing=tokens(example).filter(w=>{const n=heard.indexOf(w);if(n<0)return true;heard.splice(n,1);return false});
+          $("#result").textContent=missing.length?"Words to retry: "+missing.join(", "):"All reference words found in transcript.";
+        });
+        let question;
+        ai("Send to tutor",()=>{
+          question=need("speech");
+          if(question.length>800)throw Error("Please send up to 800 characters per turn.");
+          return [profile.tutor,profile.level,topic,$("#role")?.value.slice(0,100),line,"Give a concise correction, natural alternative, brief explanation in "+profile.language+" and one English follow-up in character. No pronunciation score. Recent turns:",turns.slice(-2).map(x=>x.question+" / "+x.reply).join("\n").slice(-850),"Learner: "+question].join("\n");
+        },false,reply=>{
+          if(!active)return;
+          history.push({date:today,topic,question,reply,session:data.session||0});
+          if(history.length>150)history.shift();
+          record();render();if(window.CoachAudio||window.speechSynthesis)talk(reply);
+        });
+      }],
+      ["Progress",()=>{
+        work.innerHTML=card("Last seven days",Array.from({length:7},(_,i)=>day(i-6)).map(d=>'<div class="bar">'+d.slice(5)+'<progress max="'+Math.max(+profile.goal,activity[d]||0)+'" value="'+(activity[d]||0)+'"></progress>'+(activity[d]||0)+'</div>').join("")+"<small>Completed tutor turns · "+data.items.length+" saved words · "+(data.correct||0)+" correct quiz answers</small>")+
+          card("Recent conversations",history.slice(-12).reverse().map(x=>"<details><summary>"+esc(x.date+" · "+x.topic)+"</summary><p>"+esc(x.question)+"</p><p dir='auto'>"+esc(x.reply)+"</p></details>").join("")||"Complete a tutor turn to see your history here.")+btn("clear","Delete transcripts",true);
+        on("clear",()=>{if(confirm("Delete saved transcripts?")){history.length=0;save();render()}});
+      }],
+      ["Vocabulary",()=>{
+        const due=data.items.find(x=>!x.due||x.due<=today);
+        work.innerHTML=card("Review",due?"<p>"+esc(due.name)+"</p>"+btn("hear","Listen",true)+"<details><summary>Show answer</summary><p>"+esc(due.note)+"</p>"+btn("again","Review tomorrow",true)+" "+btn("known","Got it")+"</details>":"No cards due today.")+
+          card("New flashcard",field("word","Word")+field("meaning","Definition")+btn("save","Save word"))+
+          card("Grammar · subject agreement",pick("choice","She ___ to work every day.",["Choose","walk","walks","walking"])+btn("check","Check answer")+"<p id='feedback'></p>")+
+          card("Listening",btn("listen","Play dialogue")+field("time","What time is the train? (HH:MM)")+btn("test","Check time",true))+
+          data.items.map((x,i)=>card(x.name,esc(x.note)+' <button data-remove="'+i+'">Remove</button>')).join("");
+        if(due){
+          on("hear",()=>talk(due.name));
+          for(const k of ["again","known"])on(k,()=>{due.interval=k==="again"?1:Math.min(60,(due.interval||1)*2);due.due=day(due.interval);save();render()});
+        }
+        on("save",()=>{data.items.push({name:need("word"),note:need("meaning"),date:today});save();render()});
+        on("check",()=>{const ok=val("choice")==="walks";$("#feedback").textContent=(ok?"Correct. ":"Try again. ")+"Use walks with she in the simple present.";if(ok){data.correct=1;save()}});
+        on("listen",()=>talk("Is the train at ten? No, it leaves at ten fifteen."));
+        on("test",()=>{out.textContent=need("time")==="10:15"?"Correct!":"Listen for the second time."});
+      }],
+      ["Profile",()=>{
+        const voices=window.speechSynthesis?.getVoices().filter(x=>/^en/i.test(x.lang)).map(x=>x.name)||[];
+        work.innerHTML=card("Personalize your tutor",field("name","First name (optional)","text",profile.name||"")+options("level","English level",["A1","A2","B1","B2","C1","C2"])+options("topic","Learning goal",Object.keys(topics))+options("language","Explanation language",["English","Urdu","Hindi","Spanish","Arabic"])+options("goal","Daily turns",[1,3,5,10,20])+options("tutor","Coach",["Friendly teacher","Professional coach","Conversation partner","Patient beginner tutor","Interview coach","Business English coach"])+options("voiceName","English playback voice",["Device default",...voices])+options("speed","Playback speed",[0.7,0.9,1,1.2])+options("theme","Theme",["Light","Dark"])+btn("save","Save preferences"));
+        for(const k of Object.keys(profile))if(k!=="voice"&&$("#"+k))$("#"+k).value=profile[k];
+        if(voices.includes(profile.voice))$("#voiceName").value=profile.voice;
+        on("save",()=>{for(const k of ["name","level","topic","language","goal","tutor","speed","theme"])profile[k]=val(k).slice(0,60);profile.voice=val("voiceName");save();setup();go(0)});
+      }]
+    ];
+  }

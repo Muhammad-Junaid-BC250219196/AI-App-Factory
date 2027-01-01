@@ -11,6 +11,8 @@ import android.util.Base64;
 
 public final class MainActivity extends Activity {
     private WebView browser;
+    private android.speech.tts.TextToSpeech speaker;
+    private boolean ready;
     private ValueCallback<Uri[]> picker;
     private byte[] bytes;
     private final String host="app-builder-two-drab.vercel.app";
@@ -49,6 +51,12 @@ public final class MainActivity extends Activity {
                 return true;
             }
         });
+        if(getPackageName().endsWith(".coach")){
+            speaker=new android.speech.tts.TextToSpeech(this,new android.speech.tts.TextToSpeech.OnInitListener(){public void onInit(int status){
+                ready=status==0 && speaker.setLanguage(java.util.Locale.US)>=0;
+            }});
+            browser.addJavascriptInterface(new Voice(),"CoachAudio");
+        }
         browser.addJavascriptInterface(new Save(),"PocketFiles");
         try(InputStream in=getAssets().open("index.html"); ByteArrayOutputStream out=new ByteArrayOutputStream()){
             byte[] buf=new byte[8192];int count;
@@ -57,6 +65,28 @@ public final class MainActivity extends Activity {
         }catch(IOException e){notice("Cannot load app");}
     }
     private void notice(String s){Toast.makeText(this,s,Toast.LENGTH_LONG).show();}
+    public final class Voice {
+        @JavascriptInterface public void speak(String text,double rate){
+            if(text==null||text.length()>4000)return;
+            runOnUiThread(new Runnable(){public void run(){
+                if(!ready){notice("English playback unavailable. Check your speech settings.");return;}
+                speaker.setSpeechRate((float)Math.max(.6,Math.min(1.5,rate)));
+                speaker.speak(text,0,null,"coach");
+            }});
+        }
+        @JavascriptInterface public void stop(){runOnUiThread(new Runnable(){public void run(){speaker.stop();}});}
+        @JavascriptInterface public void listen(){
+            runOnUiThread(new Runnable(){public void run(){
+                speaker.stop();
+                try{
+                    Intent i=new Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
+                    i.putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL,"free_form");
+                    i.putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE,"en-US");
+                    startActivityForResult(i,12);
+                }catch(ActivityNotFoundException e){notice("Speech service unavailable. Use keyboard dictation.");}
+            }});
+        }
+    }
     public final class Save {
         @JavascriptInterface public void write(String name,String data){
             if(name==null || data==null || !name.matches("(event.ics|motion.webm|motion.mp4|studio.png|post.png)") || data.length()>24000000)return;
@@ -73,6 +103,13 @@ public final class MainActivity extends Activity {
     @Override protected void onActivityResult(int req,int result,Intent data){
         super.onActivityResult(req,result,data);
         Uri uri=result==RESULT_OK && data!=null?data.getData():null;
+        if(req==12 && result==RESULT_OK && data!=null){
+            java.util.ArrayList<String> lines=data.getStringArrayListExtra(android.speech.RecognizerIntent.EXTRA_RESULTS);
+            if(lines!=null && !lines.isEmpty()){
+                String escaped=org.json.JSONObject.quote(lines.get(0));
+                browser.evaluateJavascript("if(document.getElementById('speech'))document.getElementById('speech').value="+escaped+";",null);
+            }
+        }
         if(req==10 && picker!=null){
             picker.onReceiveValue(uri==null || !"content".equals(uri.getScheme())?null:new Uri[]{uri});picker=null;
         }
@@ -81,5 +118,5 @@ public final class MainActivity extends Activity {
             bytes=null;
         }
     }
-    @Override protected void onDestroy(){browser.destroy();super.onDestroy();}
+    @Override protected void onDestroy(){if(speaker!=null)speaker.shutdown();browser.destroy();super.onDestroy();}
 }

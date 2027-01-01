@@ -1,4 +1,4 @@
-import {mobileCode,matchMobile,mobilePage} from "./core/pocket/mobile.js";
+import {coachCode,mobileCode,matchMobile,mobilePage} from "./core/pocket/mobile.js";
 import { configured } from "./core/credentials.js";
 import { pipeline, validate, trusted } from "./core/pipeline.js";
 import { modern, decode } from "./core/format.js";
@@ -231,7 +231,7 @@ export async function generate(j) {
   let { prompt: p, source: s, input } = j;
   if (input) return [input, "Saved source"];
   const pocket=matchMobile(p);
-  if(!s && pocket>=0) return [mobilePage(pocket),"Mobile collection · device storage. Open the installable version for AI and offline use."];
+  if(!s && pocket>=0 && !(j.use_ai && p.length>500)) return [mobilePage(pocket,p),pocket===2?"Speaking coach · supported subset: device profile, tutoring via Factory, vocabulary and local progress. No store billing, native Expo build, cloud history or phoneme assessment.":"Mobile collection · device storage. Open the installable version for AI and offline use."];
   const advanced = await pipeline(j);
   if (advanced) return advanced;
   if (s && /^undo/i.test(p)) {
@@ -349,6 +349,6 @@ export const approvedScripts = [
   "tasks",
 ].map((kind) => "(" + run.toString() + ")('" + kind + "')");
 
-approvedScripts.push(...trusted,mobileCode);
+approvedScripts.push(...trusted,coachCode,mobileCode);
 if (existsSync("dist/three.js"))
   approvedScripts.push(readFileSync("dist/three.js", "utf8"));

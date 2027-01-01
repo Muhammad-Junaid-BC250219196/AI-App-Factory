@@ -1,7 +1,7 @@
 import { collection } from "./core/pocket/list.js";
 import {starterList} from "./core/starter-list.js";
 import RevisionDetails from "./RevisionDetails.jsx";
-import { promptError, circuitScope } from "./core/brief.js";
+import { promptError, circuitScope, sections } from "./core/brief.js";
 import { plan } from "./core/plan.js";
 import ProjectPanel from "./ProjectPanel.jsx";
 import { modern } from "./core/format.js";
@@ -253,6 +253,14 @@ function App() {
         if (!window.confirm("Local mode can build a single-player 3D racing circuit with Three.js. Open-world exploration, multiplayer and custom engines are unavailable. Build the circuit and keep your original brief as reference? Cancel to edit.")) return;
         text = circuitScope + text;
       }
+      if(!pid && !source && /english speaking coach|speakora ai/i.test(text.slice(0,200)) && text.length>500 && !ai){
+        if(!confirm("Local build uses Speakora’s five-tab coach with device storage and online tutoring. It cannot implement the entire brief, including store billing, native Expo, phoneme scoring or a separate admin portal. Continue with this subset?"))return;
+      }
+      let customAI=ai;
+      if(!pid && !source && !ai && target==="Mobile" && d.ai && text.length>180 && !/english speaking coach|speakora ai/i.test(text.slice(0,200))){
+        if(!confirm("Use Custom AI for this mobile brief? The configured provider will receive the prompt and use your AI quota.")) return;
+        customAI=true;
+      }
       wait(true);
       const requestKey = crypto.randomUUID();
       let stopped = false;
@@ -274,7 +282,7 @@ function App() {
           verify,
           target,
           source,
-          ai: !!d.ai && (repair || (ai && !source)),
+          ai: !!d.ai && (repair || (customAI && !source)),
         });
         nav("Studio", r.project);
         reloadVersions(n => n + 1);
@@ -808,10 +816,10 @@ function App() {
                     <p>10 mobile apps saved · Select an app to open its Studio preview, code and version history.</p>
                     <div className="saved-apps">
                       {savedMobile.map(({slug,title,project})=>(
-                        <button key={project.id} onClick={()=>nav("Studio",project.id)}>
+                        <div className="release-card" key={project.id}><button onClick={()=>nav("Studio",project.id)}>
                           <img src={"/mobile/"+slug+"/192.png"} alt="" width="38" height="38"/>
                           <span>{title}</span>
-                        </button>
+                        </button><InstallLinks slug={slug}/></div>
                       ))}
                     </div>
                     <a href="/mobile/index.html">Install mobile apps ↗</a>
@@ -1407,6 +1415,31 @@ function App() {
     </div>
   );
 }
+function BriefReview({version}) {
+  const parts=sections(version?.prompt||"");
+  if(parts.length<2)return null;
+  return <details className="brief-review">
+    <summary>Requirements · {parts.length} sections to review</summary>
+    <p>Review each request against this version. Source checks alone do not verify features.</p>
+    {parts.map(({title,body},i)=><details key={i}>
+      <summary>{title}</summary>
+      <div style={{whiteSpace:"pre-wrap"}}>{body}</div>
+    </details>)}
+  </details>
+}
+function InstallLinks({slug}) {
+  const app=collection.find(x=>x[0]===slug);
+  if(!app)return null;
+  const path="/mobile/"+slug+"/index.html";
+  return <div className="releases">
+    <small>Collection release · 1.1{slug==="coach"?" · Speakora AI":""}</small>
+    <a href={path} target="_blank" rel="noopener">Open app ↗</a>
+    <a download href={"/apks/"+app[2]+".apk"}>Android APK ↓</a>
+    <a href={path} target="_blank" rel="noopener">iPhone ↗</a>
+    <a href={path} target="_blank" rel="noopener">Desktop ↗</a>
+    <details><summary>Install instructions</summary>iPhone · Open in Safari, tap Share → Add to Home Screen. Desktop · Open in Chrome or Edge and select Install app. These web installs use device storage. APK uses Android WebView. Project edits are not included in these releases.</details>
+  </div>
+}
 function Studio({
   rows,
   composer,
@@ -1548,6 +1581,8 @@ function Studio({
               </a>
             ))}
         </div>
+        <BriefReview version={rows.find(j=>j.source)}/>
+        {v && !browserOnly && <InstallLinks slug={v.source?.match(/<body data-app="([a-z]+)"/)?.[1]}/>}
         {tab === "History" ? (
           <>
           {rows.filter(j=>j.error).map(j=><article key={j.id}><b>{j.prompt}</b><p>Failed · {j.error}</p></article>)}

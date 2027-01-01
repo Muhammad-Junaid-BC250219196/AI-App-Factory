@@ -353,6 +353,11 @@ export async function pipeline(j) {
   if (!doc && j.source) return;
   let revision;
   const s = doc?.spec || plan(j.prompt, j.target);
+  if (!doc && s.kind==="mobile" && /equivalent (?:production-ready )?backend is acceptable/i.test(j.prompt)) {
+    const optional = new Set(["next.js","supabase","postgresql","postgres","realistic"]);
+    s.unsupported=s.unsupported.filter(k=>!optional.has(k));
+    s.pending.push("Equivalent stack selected: Node, SQLite, Capacitor. Verify substitutions against brief.");
+  }
   if (!doc && s.unsupported.length)
     throw Error(
       "Unsupported: " +
@@ -362,9 +367,15 @@ export async function pipeline(j) {
   if (!doc && s.kind === "custom" && !(j.use_ai && j.email && configured()))
     return;
   const ai = j.use_ai && j.email && configured();
-  if (!doc && ai && !["racing", "mobile", "arena"].includes(s.kind)) {
+  if (!doc && !ai && s.kind==="mobile" && !/\b(journal|diary|notebook|notes?)\b/i.test(j.prompt))
+    throw Error("Custom mobile projects need Custom AI. Sign in and enable AI, or choose a supported collection app.");
+  if (!doc && ai && !["racing", "arena"].includes(s.kind)) {
+    if(s.kind==="mobile"){
+      s.pending=s.pending.filter(x=>!x.startsWith("Mobile domain defaults"));
+      s.pending.push("Verify the generated workflows against the brief. Android and iOS require separate signed builds.");
+    }
     s.aiCustom = true;
-    if (s.kind !== "business") s.kind = "custom";
+    if (!["mobile","business"].includes(s.kind)) s.kind = "custom";
     s.features = [];
     s.design = "Custom design pending architecture";
     s.name = s.name === domains[s.category]?.name ? "Custom workspace" : s.name;
@@ -480,7 +491,7 @@ export async function pipeline(j) {
     ];
   }
   if (j.use_ai && j.email && configured() && !changed.length) {
-    const moduleKind = !j.source && s.aiCustom && adapter(j.prompt);
+    const moduleKind = !j.source && s.aiCustom && s.kind!=="mobile" && adapter(j.prompt);
     if (moduleKind) {
       const { plan } = await modelPatch({ ...j, moduleKind }, doc, validate);
       await j.log?.(
