@@ -1,0 +1,15 @@
+import { collection, prompts } from "./list.js";
+import { readFileSync } from "node:fs";
+export const mobileCode = readFileSync("core/pocket/client.js", "utf8");
+const style = readFileSync("core/pocket/style.css", "utf8");
+export function mobilePage(i) {
+  const [slug, title, brand, color, brief] = collection[i];
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="${color}"><meta name="apple-mobile-web-app-capable" content="yes"><link rel="manifest" href="./manifest.webmanifest"><link rel="apple-touch-icon" href="./192.png"><title>${brand} · ${title.replaceAll("&", "&amp;")}</title><style>:root{--a:${color}}${style}</style></head><body data-app="${slug}"><main><header><span>${brand}</span><time></time></header><section class="hero"><small>${title.replaceAll("&", "&amp;")}</small><h1></h1><p>${brief}</p></section><nav></nav><div id="work"></div><output role="status"></output><div id="answer" hidden></div><footer>Saved on this device · <button id="erase">Clear data</button></footer></main><script>${mobileCode}</script></body></html>`;
+}
+export function matchMobile(text) {
+  return prompts.findIndex(
+    ([, , p], i) =>
+      text === p ||
+      text.trim().toLowerCase() === collection[i][1].toLowerCase(),
+  );
+}

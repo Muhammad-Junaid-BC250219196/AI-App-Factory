@@ -1,0 +1,77 @@
+export const collection = [
+  [
+    "life",
+    "AI Life Assistant",
+    "Daylight",
+    "#3159c7",
+    "Plan tasks, dictate notes, set reminders and draft emails.",
+  ],
+  [
+    "studio",
+    "AI Photo & Video Studio",
+    "Prism",
+    "#9d357e",
+    "Edit photos, clean backgrounds, retouch objects and animate portraits.",
+  ],
+  [
+    "coach",
+    "AI English Speaking Coach",
+    "Speak",
+    "#087575",
+    "Practice pronunciation and conversations with daily challenges.",
+  ],
+  [
+    "money",
+    "Smart Expense & Budget Manager",
+    "Ledger",
+    "#216448",
+    "Track expenses, read receipts, plan savings and review monthly budgets.",
+  ],
+  [
+    "fit",
+    "AI Fitness & Workout Planner",
+    "Motion",
+    "#b34422",
+    "Plan workouts, track progress and prepare meals.",
+  ],
+  [
+    "brain",
+    "Brain Puzzle & Challenge Game",
+    "Recall",
+    "#613ab5",
+    "Play daily logic and memory games with streaks and local scores.",
+  ],
+  [
+    "food",
+    "AI Food & Recipe Scanner",
+    "Pantry",
+    "#9f490c",
+    "Identify ingredients, find recipes, plan meals and make shopping lists.",
+  ],
+  [
+    "study",
+    "AI Study & Homework Tutor",
+    "Scholar",
+    "#2e519f",
+    "Explain photographed questions, build quizzes and save notes.",
+  ],
+  [
+    "habit",
+    "Habit Builder & Daily Routine",
+    "Rhythm",
+    "#007467",
+    "Track goals, daily routines, reminders and streaks.",
+  ],
+  [
+    "social",
+    "AI Social Media Creator",
+    "Postcard",
+    "#ac3561",
+    "Create captions, graphics, scripts and a posting calendar.",
+  ],
+];
+export const prompts = collection.map(([slug, title, brand, color, brief]) => [
+  brand,
+  "Mobile",
+  title + " — " + brief,
+]);

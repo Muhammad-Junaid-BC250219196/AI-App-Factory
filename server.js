@@ -1,3 +1,5 @@
+import {assist} from "./core/pocket/service.js";
+import {collection,prompts} from "./core/pocket/list.js";
 import { conflict } from "./core/revisions.js";
 import { promptError, projectTarget, originalBrief } from "./core/brief.js";
 import { configured } from "./core/credentials.js";
@@ -216,10 +218,12 @@ app.post("/api/:action{/:pid}", async (req, res) => {
     org,
     a.slice(0, 40),
   );
-  if (a === "delete-all") {
+  if (a==="pocket-ai") return res.json(await assist(b,u,tx,requireThat));
+  if (a === "delete-all" || a==="replace-collection") {
+    const replace=a==="replace-collection";
     requireThat(owner && u.allow_manage);
     const ids = b.ids;
-    requireThat(Array.isArray(ids) && ids.length && ids.every(v => typeof v === "string"), "Select projects first", 400);
+    requireThat(Array.isArray(ids) && (replace||ids.length) && ids.every(v => typeof v === "string"), "Select projects first", 400);
     await tx(async run => {
       await run("select id from orgs where id=$1 for update", org);
       const current = await run("select id from projects where org=$1 and deleted_at is null for update", org);
@@ -229,6 +233,18 @@ app.post("/api/:action{/:pid}", async (req, res) => {
       const active = await run("select 1 from jobs j join projects p on p.id=j.project where p.org=$1 and p.deleted_at is null and j.status in ('Queued','Building') limit 1", org);
       requireThat(!active.length, "Wait for active builds or cancel them before deleting.", 409);
       await run("update projects set deleted_at=now() where org=$1 and deleted_at is null", org);
+      if(replace){
+        const [usage]=await run("select count(*)::int n from jobs j join projects p on p.id=j.project where p.org=$1 and j.created>=date_trunc('month',now())",org)
+        requireThat(usage.n+prompts.length<=u.builds,"Not enough monthly builds. Previous projects retained. Use the mobile collection directly.",429)
+        for (const [i,[brand,target,prompt]] of prompts.entries()){
+          const project=id(),version=id()
+          const [source,summary]=await generate({prompt,target})
+          const report=check(source)
+          await run("insert into projects(id,org,title,target) values($1,$2,$3,$4)",project,org,collection[i][1],target)
+          await run("insert into jobs(id,project,uid,prompt,status,finished) values($1,$2,$3,$4,'Checked',now())",version,project,uid,prompt)
+          await run("insert into versions values($1,$2,$3,$4)",version,source,summary,report)
+        }
+      }
     });
     return res.json({removed: ids.length});
   }

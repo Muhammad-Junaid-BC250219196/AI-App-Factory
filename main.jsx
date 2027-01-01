@@ -148,7 +148,7 @@ function Logo() {
 }
 function App() {
   let [d, set] = state({}),
-    [page, go] = state("Home"),
+    [page, go] = state(location.search==="?collection=2027"?"Projects":"Home"),
     [pid, select] = state(""),
     [rows, list] = state([]),
     [prompt, type] = state(""),
@@ -797,6 +797,17 @@ function App() {
             {page === "Templates" && gallery}
             {page === "Projects" && (
               <>
+                <article>
+                  <h2>2027 · Mobile collection</h2>
+                  <p>10 apps for Android, iPhone and desktop. Open the collection to install each app.</p>
+                  <a href="/mobile/index.html">Open mobile apps ↗</a>
+                  {!browserOnly && u.role==="Owner" && u.allow_manage && <button disabled={removing || pending || !!batch} onClick={attempt(async()=>{
+                    const ids=d.projects.map(p=>p.id)
+                    if(!window.confirm("Replace all "+ids.length+" current workspace projects with the 10 mobile apps? This affects all members and uses 10 builds. Old versions are retained for recovery."))return
+                    setRemoving(true)
+                    try{await action("replace-collection",{ids});filter("");categoryTo("")}finally{setRemoving(false)}
+                  })}>{removing?"Updating…":"Replace workspace with 10 mobile apps"}</button>}
+                </article>
                 {!viewer && <div className="row">
                   <button disabled={!!batch || removing || pending} onClick={attempt(async()=>{
                     const todo=starterList.filter(([, ,prompt])=>!d.projects.some(p=>p.title===prompt.slice(0,55)&&p.last_status!=="Failed"));

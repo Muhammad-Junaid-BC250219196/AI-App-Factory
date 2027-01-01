@@ -97,6 +97,14 @@ test("Factory integration", async (t) => {
     assert.equal((await x("delete-all",{ids:[one.project,two.project]})).removed,2);
     assert.equal((await x("state")).projects.length,0);
     assert.equal((await y("state")).projects[0].id,other.project);
+    await y("replace-collection",{ids:[]},409);
+    for(let i=0;i<60;i++){if((await y("state")).projects[0].last_status==="Checked")break;await delay(200)}
+    await y("replace-collection",{ids:[other.project]});
+    const current=(await y("state")).projects;
+    assert.equal(current.length,10);
+    for(const app of current) assert.equal(app.last_status,"Checked");
+    await y("pocket-ai",{id:"life",text:"test"},403);
+    assert.equal((await x("state")).projects.length,0);
   });
   await t.test("Registration and authentication", async () => {
     for (let [c, email] of [
@@ -137,6 +145,7 @@ test("Factory integration", async (t) => {
       assert.equal((await b("project/" + pid))[0].id, ver);
       await b("build/" + pid, { prompt: "x" }, 403);
       await b("delete-all",{ids:[pid]},403);
+      await b("replace-collection",{ids:[pid]},403);
       await b("plan", { name: "Free", builds: 100 }, 403);
       await a("member", {
         role: "Custom",
